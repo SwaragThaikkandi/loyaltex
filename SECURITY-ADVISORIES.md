@@ -11,48 +11,32 @@ and development tools around it, and optional helper programs.
 
 | CVE | Severity | CVSS | Component | Version | Fixed in | Action |
 |---|---|---|---|---|---|---|
-| [CVE-2026-4519](https://nvd.nist.gov/vuln/detail/CVE-2026-4519) | HIGH | 7 | python | 3.11.18 | 3.13.13 | no 3.11 fix yet; fixed in Python 3.13.13 |
-| [CVE-2026-4519](https://nvd.nist.gov/vuln/detail/CVE-2026-4519) | HIGH | 7 | python | 3.12.16 | 3.13.13 | no 3.12 fix yet; fixed in Python 3.13.13 |
-| [CVE-2025-12084](https://nvd.nist.gov/vuln/detail/CVE-2025-12084) | MEDIUM | 6.3 | python | 3.11.18 | 3.13.11 | no 3.11 fix yet; fixed in Python 3.13.11 |
-| [CVE-2025-12084](https://nvd.nist.gov/vuln/detail/CVE-2025-12084) | MEDIUM | 6.3 | python | 3.12.16 | 3.13.11 | no 3.12 fix yet; fixed in Python 3.13.11 |
-| [CVE-2025-12781](https://nvd.nist.gov/vuln/detail/CVE-2025-12781) | MEDIUM | 6.3 | python | 3.11.18 | 3.13.10 | no 3.11 fix yet; fixed in Python 3.13.10 |
-| [CVE-2025-12781](https://nvd.nist.gov/vuln/detail/CVE-2025-12781) | MEDIUM | 6.3 | python | 3.12.16 | 3.13.10 | no 3.12 fix yet; fixed in Python 3.13.10 |
-| [CVE-2026-7210](https://nvd.nist.gov/vuln/detail/CVE-2026-7210) | MEDIUM | 6.3 | python | 3.11.18 | 3.13.14 | no 3.11 fix yet; fixed in Python 3.13.14 |
-| [CVE-2026-7210](https://nvd.nist.gov/vuln/detail/CVE-2026-7210) | MEDIUM | 6.3 | python | 3.12.16 | 3.13.14 | no 3.12 fix yet; fixed in Python 3.13.14 |
+| [CVE-2026-4519](https://nvd.nist.gov/vuln/detail/CVE-2026-4519) | HIGH | 7 | python | 3.11.18 | 3.13.13 | use Python 3.13.14 or newer |
+| [CVE-2026-4519](https://nvd.nist.gov/vuln/detail/CVE-2026-4519) | HIGH | 7 | python | 3.12.16 | 3.13.13 | use Python 3.13.14 or newer |
+| [CVE-2025-12084](https://nvd.nist.gov/vuln/detail/CVE-2025-12084) | MEDIUM | 6.3 | python | 3.11.18 | 3.13.11 | use Python 3.13.14 or newer |
+| [CVE-2025-12084](https://nvd.nist.gov/vuln/detail/CVE-2025-12084) | MEDIUM | 6.3 | python | 3.12.16 | 3.13.11 | use Python 3.13.14 or newer |
+| [CVE-2025-12781](https://nvd.nist.gov/vuln/detail/CVE-2025-12781) | MEDIUM | 6.3 | python | 3.11.18 | 3.13.10 | use Python 3.13.14 or newer |
+| [CVE-2025-12781](https://nvd.nist.gov/vuln/detail/CVE-2025-12781) | MEDIUM | 6.3 | python | 3.12.16 | 3.13.10 | use Python 3.13.14 or newer |
+| [CVE-2026-7210](https://nvd.nist.gov/vuln/detail/CVE-2026-7210) | MEDIUM | 6.3 | python | 3.11.18 | 3.13.14 | use Python 3.13.14 or newer |
+| [CVE-2026-7210](https://nvd.nist.gov/vuln/detail/CVE-2026-7210) | MEDIUM | 6.3 | python | 3.12.16 | 3.13.14 | use Python 3.13.14 or newer |
 | [CVE-2026-3087](https://nvd.nist.gov/vuln/detail/CVE-2026-3087) | MEDIUM | 6 | python | 3.11.18 | not yet | wait for upstream |
 | [CVE-2026-3087](https://nvd.nist.gov/vuln/detail/CVE-2026-3087) | MEDIUM | 6 | python | 3.12.16 | not yet | wait for upstream |
 | [CVE-2026-3087](https://nvd.nist.gov/vuln/detail/CVE-2026-3087) | MEDIUM | 6 | python | 3.13.18 | not yet | wait for upstream |
-| [CVE-2026-3644](https://nvd.nist.gov/vuln/detail/CVE-2026-3644) | MEDIUM | 6 | python | 3.11.18 | 3.13.13 | no 3.11 fix yet; fixed in Python 3.13.13 |
-| [CVE-2026-3644](https://nvd.nist.gov/vuln/detail/CVE-2026-3644) | MEDIUM | 6 | python | 3.12.16 | 3.13.13 | no 3.12 fix yet; fixed in Python 3.13.13 |
-| [CVE-2025-13837](https://nvd.nist.gov/vuln/detail/CVE-2025-13837) | LOW | 2.1 | python | 3.11.18 | 3.13.10 | no 3.11 fix yet; fixed in Python 3.13.10 |
-| [CVE-2025-13837](https://nvd.nist.gov/vuln/detail/CVE-2025-13837) | LOW | 2.1 | python | 3.12.16 | 3.13.10 | no 3.12 fix yet; fixed in Python 3.13.10 |
-| [CVE-2026-6019](https://nvd.nist.gov/vuln/detail/CVE-2026-6019) | LOW | 2.1 | python | 3.11.18 | 3.13.14 | no 3.11 fix yet; fixed in Python 3.13.14 |
-| [CVE-2026-6019](https://nvd.nist.gov/vuln/detail/CVE-2026-6019) | LOW | 2.1 | python | 3.12.16 | 3.13.14 | no 3.12 fix yet; fixed in Python 3.13.14 |
-| [CVE-2025-13462](https://nvd.nist.gov/vuln/detail/CVE-2025-13462) | LOW | 2 | python | 3.11.18 | 3.13.13 | no 3.11 fix yet; fixed in Python 3.13.13 |
-| [CVE-2025-13462](https://nvd.nist.gov/vuln/detail/CVE-2025-13462) | LOW | 2 | python | 3.12.16 | 3.13.13 | no 3.12 fix yet; fixed in Python 3.13.13 |
+| [CVE-2026-3644](https://nvd.nist.gov/vuln/detail/CVE-2026-3644) | MEDIUM | 6 | python | 3.11.18 | 3.13.13 | use Python 3.13.14 or newer |
+| [CVE-2026-3644](https://nvd.nist.gov/vuln/detail/CVE-2026-3644) | MEDIUM | 6 | python | 3.12.16 | 3.13.13 | use Python 3.13.14 or newer |
+| [CVE-2025-13837](https://nvd.nist.gov/vuln/detail/CVE-2025-13837) | LOW | 2.1 | python | 3.11.18 | 3.13.10 | use Python 3.13.14 or newer |
+| [CVE-2025-13837](https://nvd.nist.gov/vuln/detail/CVE-2025-13837) | LOW | 2.1 | python | 3.12.16 | 3.13.10 | use Python 3.13.14 or newer |
+| [CVE-2026-6019](https://nvd.nist.gov/vuln/detail/CVE-2026-6019) | LOW | 2.1 | python | 3.11.18 | 3.13.14 | use Python 3.13.14 or newer |
+| [CVE-2026-6019](https://nvd.nist.gov/vuln/detail/CVE-2026-6019) | LOW | 2.1 | python | 3.12.16 | 3.13.14 | use Python 3.13.14 or newer |
+| [CVE-2025-13462](https://nvd.nist.gov/vuln/detail/CVE-2025-13462) | LOW | 2 | python | 3.11.18 | 3.13.13 | use Python 3.13.14 or newer |
+| [CVE-2025-13462](https://nvd.nist.gov/vuln/detail/CVE-2025-13462) | LOW | 2 | python | 3.12.16 | 3.13.13 | use Python 3.13.14 or newer |
 
-## Fixed only in a newer Python
+## Minimum safe Python patch releases
 
-No release of the affected branch contains the fix yet; moving to the listed Python version removes it.
-
-| Python | CVE | Fixed in |
+| Python | Use at least | Fixes |
 |---|---|---|
-| 3.11.18 | [CVE-2025-12084](https://nvd.nist.gov/vuln/detail/CVE-2025-12084) | 3.13.11 |
-| 3.11.18 | [CVE-2025-12781](https://nvd.nist.gov/vuln/detail/CVE-2025-12781) | 3.13.10 |
-| 3.11.18 | [CVE-2025-13462](https://nvd.nist.gov/vuln/detail/CVE-2025-13462) | 3.13.13 |
-| 3.11.18 | [CVE-2025-13837](https://nvd.nist.gov/vuln/detail/CVE-2025-13837) | 3.13.10 |
-| 3.11.18 | [CVE-2026-3644](https://nvd.nist.gov/vuln/detail/CVE-2026-3644) | 3.13.13 |
-| 3.11.18 | [CVE-2026-4519](https://nvd.nist.gov/vuln/detail/CVE-2026-4519) | 3.13.13 |
-| 3.11.18 | [CVE-2026-6019](https://nvd.nist.gov/vuln/detail/CVE-2026-6019) | 3.13.14 |
-| 3.11.18 | [CVE-2026-7210](https://nvd.nist.gov/vuln/detail/CVE-2026-7210) | 3.13.14 |
-| 3.12.16 | [CVE-2025-12084](https://nvd.nist.gov/vuln/detail/CVE-2025-12084) | 3.13.11 |
-| 3.12.16 | [CVE-2025-12781](https://nvd.nist.gov/vuln/detail/CVE-2025-12781) | 3.13.10 |
-| 3.12.16 | [CVE-2025-13462](https://nvd.nist.gov/vuln/detail/CVE-2025-13462) | 3.13.13 |
-| 3.12.16 | [CVE-2025-13837](https://nvd.nist.gov/vuln/detail/CVE-2025-13837) | 3.13.10 |
-| 3.12.16 | [CVE-2026-3644](https://nvd.nist.gov/vuln/detail/CVE-2026-3644) | 3.13.13 |
-| 3.12.16 | [CVE-2026-4519](https://nvd.nist.gov/vuln/detail/CVE-2026-4519) | 3.13.13 |
-| 3.12.16 | [CVE-2026-6019](https://nvd.nist.gov/vuln/detail/CVE-2026-6019) | 3.13.14 |
-| 3.12.16 | [CVE-2026-7210](https://nvd.nist.gov/vuln/detail/CVE-2026-7210) | 3.13.14 |
+| 3.11 | 3.13.14 | CVE-2025-12084, CVE-2025-12781, CVE-2025-13462, CVE-2025-13837, CVE-2026-3644, CVE-2026-4519, CVE-2026-6019, CVE-2026-7210 |
+| 3.12 | 3.13.14 | CVE-2025-12084, CVE-2025-12781, CVE-2025-13462, CVE-2025-13837, CVE-2026-3644, CVE-2026-4519, CVE-2026-6019, CVE-2026-7210 |
 
 ## Disputed by the vendor
 
