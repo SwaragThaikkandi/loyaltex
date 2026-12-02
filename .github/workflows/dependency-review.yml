@@ -1,5 +1,5 @@
 # Block pull requests that introduce dependencies with known vulnerabilities
-# or incompatible licences.
+# or licences that cannot be combined with loyaltex's GPL-3.0.
 name: Dependency review
 
 on:
@@ -21,4 +21,5 @@ jobs:
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: moderate
-          deny-licenses: GPL-3.0-only, AGPL-3.0-only
+          # GPL-3.0-incompatible licences
+          deny-licenses: GPL-2.0-only, EPL-1.0, CDDL-1.0, SSPL-1.0, BUSL-1.1

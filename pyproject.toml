@@ -7,7 +7,7 @@ name = "loyaltex"
 version = "0.1.0"
 description = "Convert LaTeX papers to Word (.docx) with native, editable equations and clickable citations - fully offline, zero runtime dependencies."
 readme = "README.md"
-license = "MIT"
+license = "GPL-3.0-only"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [{ name = "Swarag Thaikkandi" }]

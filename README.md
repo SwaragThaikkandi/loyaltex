@@ -20,7 +20,7 @@ converting.
 [![PyPI](https://img.shields.io/pypi/v/loyaltex)](https://pypi.org/project/loyaltex/)
 [![Python versions](https://img.shields.io/pypi/pyversions/loyaltex.svg?logo=python&logoColor=FFE873)](https://pypi.org/project/loyaltex/)
 [![Runtime dependencies: 0](https://img.shields.io/badge/runtime%20dependencies-0-brightgreen)](pyproject.toml)
-[![License: MIT](https://img.shields.io/github/license/SwaragThaikkandi/loyaltex)](LICENSE)
+[![License: GPL-3.0](https://img.shields.io/github/license/SwaragThaikkandi/loyaltex)](LICENSE)
 [![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg)](CODE_OF_CONDUCT.md)
 <!-- After registering the project at https://www.bestpractices.dev, add:
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/<ID>/badge)](https://www.bestpractices.dev/projects/<ID>) -->
@@ -232,4 +232,7 @@ If loyaltex helped you deliver a paper, please cite it. See [CITATION.cff](CITAT
 
 ## License
 
-[MIT](LICENSE)
+loyaltex is free software under the [GNU General Public License v3.0](LICENSE): you may
+use, study, share and modify it, and versions you distribute must remain under the same
+license. Documents you convert with loyaltex are yours. The license covers the
+software, not its output.

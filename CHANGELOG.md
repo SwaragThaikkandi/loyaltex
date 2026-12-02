@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [0.1.0] - 2026-12-02
 
 ### Added
+- Released under the GNU General Public License v3.0 (`GPL-3.0-only`).
 - LaTeX → DOCX conversion using only the Python standard library.
 - LaTeX math → native Word equations (OMML): fractions, roots, scripts, n-ary operators,
   limits, functions, `\left…\right` delimiters, accents, matrices, `cases`, `aligned`,
