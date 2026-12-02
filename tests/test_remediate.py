@@ -43,6 +43,8 @@ REPORTS = [
             finding("CVE-2026-1", "urllib3", "2.0.0", fixed="2.5.0"),
             finding("CVE-2026-6", "python", "3.11.18", sev="CRITICAL", score=9.1, fixed="3.11.20"),
             finding("CVE-2026-7", "python", "3.11.18", fixed="3.11.19"),
+            # NVD says "affected before 3.13.14": no 3.11 release carries this fix
+            finding("CVE-2026-8", "python", "3.11.18", sev="MEDIUM", score=6.3, fixed="3.13.14"),
         ],
         [{"name": "python", "version": "3.11.18", "kind": "runtime", "end_of_life": "2027-10"}],
     ),
@@ -51,7 +53,7 @@ REPORTS = [
 
 def test_build_plan_classifies_findings():
     plan = rm.build_plan(REPORTS)
-    assert len(plan.items) == 7 and [d.cve for d in plan.disputed] == ["CVE-2018-20225"]
+    assert len(plan.items) == 8 and [d.cve for d in plan.disputed] == ["CVE-2018-20225"]
     assert plan.pins == {"urllib3": ("2.6.1", ["CVE-2026-1", "CVE-2026-2"])}
     assert plan.python_minimums == {
         "3.11": ("3.11.20", ["CVE-2026-6", "CVE-2026-7"]),
@@ -59,6 +61,9 @@ def test_build_plan_classifies_findings():
     }
     assert [t.cve for t in plan.tool_upgrades] == ["CVE-2026-5"]
     assert [u.cve for u in plan.unfixed] == ["CVE-2026-4"]
+    # a newer-branch fix must not become the 3.11 "minimum patch" (the PR #2 bug)
+    assert [(i.cve, i.fixed_in) for i in plan.python_newer_only] == [("CVE-2026-8", "3.13.14")]
+    assert all(not v[0].startswith("3.13") for k, v in plan.python_minimums.items() if k == "3.11")
     assert plan.worst() == "CRITICAL" and plan.end_of_life == {"python 3.11.18": "2027-10"}
     assert rm.build_plan([]).worst() == "NONE"
 
@@ -85,7 +90,9 @@ def test_constraints_are_raised_never_lowered():
 def test_rendered_advisories_and_pr_body():
     plan = rm.build_plan(REPORTS)
     adv = rm.render_advisories(plan)
-    assert "**7 known vulnerabilities** (worst: **CRITICAL**)" in adv
+    assert "**8 known vulnerabilities** (worst: **CRITICAL**)" in adv
+    assert "## Fixed only in a newer Python" in adv and "| 3.11.18 | [CVE-2026-8]" in adv
+    assert "no 3.11 fix yet; fixed in Python 3.13.14" in adv
     assert "pinned `urllib3>=2.6.1`" in adv and "use Python 3.11.20 or newer" in adv
     assert "upgrade poppler (pdftoppm) to 25.1+" in adv and "wait for upstream" in adv
     assert "| 3.11 | 3.11.20 | CVE-2026-6, CVE-2026-7 |" in adv
@@ -97,6 +104,8 @@ def test_rendered_advisories_and_pr_body():
         "[NVD audit](https://run)" in body and "`urllib3>=2.6.1` (CVE-2026-1, CVE-2026-2)" in body
     )
     assert "Python 3.12: use 3.12.17 or newer" in body and "upgrading poppler" in body
+    assert "1 finding(s) fixed only in a newer Python** (no backport to 3.11 yet)" in body
+    assert "Python 3.11: use 3.13" not in body
     assert "1 finding(s) with no fixed release yet" in body and "1 disputed CVE(s)" in body
     quiet = rm.render_pr_body(rm.build_plan([report([], [])]), constraints_changed=False)
     assert "Pins fixed releases" not in quiet and "the NVD audit" in quiet
@@ -125,7 +134,7 @@ def test_command_line_writes_files(tmp_path, capsys):
     assert rm.main(args) == 0
     assert "urllib3>=2.6.1" in cons.read_text() and "Pins fixed releases" in body.read_text()
     assert adv.read_text().startswith("# Security advisories")
-    assert "7 finding(s): 1 pinned package(s), 2 Python branch(es) with a fix, 1 unfixed" in (
+    assert "8 finding(s): 1 pinned package(s), 2 Python branch(es) with a fix, 1 unfixed" in (
         capsys.readouterr().out
     )
     first = cons.read_text()

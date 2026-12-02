@@ -57,7 +57,16 @@ class Item:
 
     @property
     def branch(self) -> str:
-        return ".".join(self.version.split(".")[:2])
+        return _branch(self.version)
+
+    @property
+    def fix_on_branch(self) -> bool:
+        """True if the fixed release is on this component's own branch (e.g. 3.12.x)."""
+        return bool(self.fixed_in) and _branch(self.fixed_in or "") == self.branch
+
+
+def _branch(version: str) -> str:
+    return ".".join(version.split(".")[:2])
 
 
 @dataclass(slots=True)
@@ -81,16 +90,28 @@ class Plan:
 
     @property
     def python_minimums(self) -> dict[str, tuple[str, list[str]]]:
-        """Python branch (``"3.12"``) -> (minimum safe patch release, CVEs)."""
+        """Python branch (``"3.12"``) -> (minimum safe patch release, CVEs).
+
+        Only fixes released on the same branch count: when NVD lists a CVE as fixed in,
+        say, 3.13.14 for a 3.11 interpreter, no 3.11 release has the fix (see
+        :attr:`python_newer_only`).
+        """
         out: dict[str, tuple[str, list[str]]] = {}
         for it in self.items:
-            if it.kind != "runtime" or not it.fixed_in:
+            if it.kind != "runtime" or not it.fixed_in or not it.fix_on_branch:
                 continue
             ver, cves = out.get(it.branch, (it.fixed_in, []))
             if version_key(it.fixed_in) > version_key(ver):
                 ver = it.fixed_in
             out[it.branch] = (ver, sorted({*cves, it.cve}))
         return out
+
+    @property
+    def python_newer_only(self) -> list[Item]:
+        """Python findings fixed only in a newer branch (no backport to this one yet)."""
+        return [
+            it for it in self.items if it.kind == "runtime" and it.fixed_in and not it.fix_on_branch
+        ]
 
     @property
     def tool_upgrades(self) -> list[Item]:
@@ -213,8 +234,10 @@ def _actions(plan: Plan) -> dict[Item, str]:
             out[it] = "wait for upstream"
         elif it.kind == "python-package":
             out[it] = f"pinned `{it.component}>={pins[it.component][0]}`"
-        elif it.kind == "runtime":
+        elif it.kind == "runtime" and it.fix_on_branch:
             out[it] = f"use Python {minimums[it.branch][0]} or newer"
+        elif it.kind == "runtime":
+            out[it] = f"no {it.branch} fix yet; fixed in Python {it.fixed_in}"
         else:
             out[it] = f"upgrade {it.component} to {it.fixed_in}+"
     return out
@@ -249,6 +272,15 @@ def render_advisories(plan: Plan) -> str:
             plan.python_minimums.items(), key=lambda kv: version_key(kv[0])
         ):
             out.append(f"| {branch} | {ver} | {', '.join(cves)} |\n")
+        out.append("\n")
+    if plan.python_newer_only:
+        out.append(
+            "## Fixed only in a newer Python\n\nNo release of the affected branch contains "
+            "the fix yet; moving to the listed Python version removes it.\n\n"
+        )
+        out.append("| Python | CVE | Fixed in |\n|---|---|---|\n")
+        for it in sorted(plan.python_newer_only, key=lambda i: (version_key(i.version), i.cve)):
+            out.append(f"| {it.version} | [{it.cve}]({it.url}) | {it.fixed_in} |\n")
         out.append("\n")
     if plan.end_of_life:
         out.append("## End-of-life Python\n\nNo more security fixes; upgrade Python:\n\n")
@@ -288,6 +320,12 @@ def render_pr_body(plan: Plan, constraints_changed: bool, run_url: str = "") -> 
             for branch, (ver, cves) in sorted(
                 plan.python_minimums.items(), key=lambda kv: version_key(kv[0])
             )
+        )
+    if plan.python_newer_only:
+        branches = sorted({it.branch for it in plan.python_newer_only}, key=version_key)
+        lines.append(
+            f"* Lists **{len(plan.python_newer_only)} finding(s) fixed only in a newer Python** "
+            f"(no backport to {', '.join(branches)} yet); moving to a newer Python is the remedy.\n"
         )
     for it in plan.tool_upgrades:
         lines.append(f"* Recommends upgrading {it.component} to {it.fixed_in} ({it.cve}).\n")
