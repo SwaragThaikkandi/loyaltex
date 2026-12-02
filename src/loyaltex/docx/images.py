@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import shutil
 import struct
-import subprocess  # nosec B404 - only fixed local tools, argv lists, never a shell
+
+# Bandit B404 reviewed: only fixed local tools, argv lists, never a shell
+import subprocess  # nosec B404
 import tempfile
 from pathlib import Path
 
@@ -149,7 +151,8 @@ def rasterize(path: Path, dpi: int = 300, timeout: float = 60.0) -> bytes | None
 
 def _run(cmd: list[str], timeout: float) -> bool:
     try:
-        proc = subprocess.run(  # noqa: S603  # nosec B603 - argv list, no shell, local binaries
+        # Bandit B603 reviewed: argv list, no shell, local binaries
+        proc = subprocess.run(  # noqa: S603  # nosec B603
             cmd, capture_output=True, timeout=timeout, check=False
         )
     except (OSError, subprocess.SubprocessError):

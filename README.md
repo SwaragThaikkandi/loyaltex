@@ -8,26 +8,64 @@ list*, and whose numbering is *maintained by Word itself*. It runs entirely on y
 computer, uses only the Python standard library, and never touches the network while
 converting.
 
+### Build & quality
+
 [![CI](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/ci.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/SwaragThaikkandi/loyaltex/graph/badge.svg)](https://codecov.io/gh/SwaragThaikkandi/loyaltex)
-[![NVD vulnerability audit](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/nvd-audit.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/nvd-audit.yml)
-[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/SwaragThaikkandi/loyaltex/badge)](https://securityscorecards.dev/viewer/?uri=github.com/SwaragThaikkandi/loyaltex)
-[![Scorecard workflow](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/scorecard.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/scorecard.yml)
-[![CodeQL](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/codeql.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/codeql.yml)
-[![Secret scanning](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/secrets-scan.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/secrets-scan.yml)
-[![Dependency review](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/dependency-review.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/dependency-review.yml)
 [![Package health](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/health.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/health.yml)
+[![Documentation](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/docs.yml/badge.svg)](https://swaragthaikkandi.github.io/loyaltex/)
 [![Version](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2FSwaragThaikkandi%2Floyaltex%2Fmain%2Fpyproject.toml&query=%24.project.version&label=version)](pyproject.toml)
 [![Python](https://img.shields.io/python/required-version-toml?tomlFilePath=https%3A%2F%2Fraw.githubusercontent.com%2FSwaragThaikkandi%2Floyaltex%2Fmain%2Fpyproject.toml&logo=python&logoColor=FFE873)](pyproject.toml)
-<!-- After the first PyPI release, these can replace the two badges above:
-[![PyPI](https://img.shields.io/pypi/v/loyaltex)](https://pypi.org/project/loyaltex/)
-[![Python versions](https://img.shields.io/pypi/pyversions/loyaltex.svg?logo=python&logoColor=FFE873)](https://pypi.org/project/loyaltex/) -->
-
 [![Runtime dependencies: 0](https://img.shields.io/badge/runtime%20dependencies-0-brightgreen)](pyproject.toml)
-[![License: GPL-3.0](https://img.shields.io/github/license/SwaragThaikkandi/loyaltex)](LICENSE)
-[![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg)](CODE_OF_CONDUCT.md)
+
+### PyPI package information
+
+<!-- These read from pypi.org and go live with the first release (v0.1.0). -->
+[![Upload to PyPI](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/release.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/release.yml)
+[![PyPI](https://img.shields.io/pypi/v/loyaltex)](https://pypi.org/project/loyaltex/)
+[![Python versions](https://img.shields.io/pypi/pyversions/loyaltex.svg?logo=python&logoColor=FFE873)](https://pypi.org/project/loyaltex/)
+[![Format](https://img.shields.io/pypi/format/loyaltex)](https://pypi.org/project/loyaltex/)
+[![Status](https://img.shields.io/pypi/status/loyaltex)](https://pypi.org/project/loyaltex/)
+[![Implementation](https://img.shields.io/pypi/implementation/loyaltex)](https://pypi.org/project/loyaltex/)
+[![Wheel](https://img.shields.io/pypi/wheel/loyaltex)](https://pypi.org/project/loyaltex/)
+[![Downloads](https://static.pepy.tech/badge/loyaltex)](https://pepy.tech/project/loyaltex)
+
+### Security
+
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/SwaragThaikkandi/loyaltex/badge)](https://securityscorecards.dev/viewer/?uri=github.com/SwaragThaikkandi/loyaltex)
+[![Scorecard supply-chain security](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/scorecard.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/scorecard.yml)
+[![NVD vulnerability audit](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/nvd-audit.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/nvd-audit.yml)
+[![CodeQL](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/codeql.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/codeql.yml)
+[![Bandit](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/bandit.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/bandit.yml)
+[![DevSkim](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/devskim.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/devskim.yml)
+[![OSSAR](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/ossar.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/ossar.yml)
+[![Dependency review](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/dependency-review.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/dependency-review.yml)
+[![Secret scanning](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/secrets-scan.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/secrets-scan.yml)
 <!-- After registering the project at https://www.bestpractices.dev, add:
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/<ID>/badge)](https://www.bestpractices.dev/projects/<ID>) -->
+
+### GitHub
+
+[![Release](https://img.shields.io/github/v/release/SwaragThaikkandi/loyaltex)](https://github.com/SwaragThaikkandi/loyaltex/releases)
+[![Release downloads](https://img.shields.io/github/downloads/SwaragThaikkandi/loyaltex/total)](https://github.com/SwaragThaikkandi/loyaltex/releases)
+[![Pull requests](https://img.shields.io/github/issues-pr/SwaragThaikkandi/loyaltex)](https://github.com/SwaragThaikkandi/loyaltex/pulls)
+[![Issues](https://img.shields.io/github/issues/SwaragThaikkandi/loyaltex)](https://github.com/SwaragThaikkandi/loyaltex/issues)
+[![Stars](https://img.shields.io/github/stars/SwaragThaikkandi/loyaltex?style=social)](https://github.com/SwaragThaikkandi/loyaltex/stargazers)
+[![Languages](https://img.shields.io/github/languages/count/SwaragThaikkandi/loyaltex)](https://github.com/SwaragThaikkandi/loyaltex)
+[![Top language](https://img.shields.io/github/languages/top/SwaragThaikkandi/loyaltex)](https://github.com/SwaragThaikkandi/loyaltex)
+[![Code size](https://img.shields.io/github/languages/code-size/SwaragThaikkandi/loyaltex)](https://github.com/SwaragThaikkandi/loyaltex)
+[![Files](https://img.shields.io/github/directory-file-count/SwaragThaikkandi/loyaltex)](https://github.com/SwaragThaikkandi/loyaltex)
+[![Repo size](https://img.shields.io/github/repo-size/SwaragThaikkandi/loyaltex)](https://github.com/SwaragThaikkandi/loyaltex)
+[![Last commit](https://img.shields.io/github/last-commit/SwaragThaikkandi/loyaltex)](https://github.com/SwaragThaikkandi/loyaltex/commits/main)
+[![Contributors](https://img.shields.io/github/contributors/SwaragThaikkandi/loyaltex)](https://github.com/SwaragThaikkandi/loyaltex/graphs/contributors)
+[![Discussions](https://img.shields.io/github/discussions/SwaragThaikkandi/loyaltex)](https://github.com/SwaragThaikkandi/loyaltex/discussions)
+[![Created](https://img.shields.io/github/created-at/SwaragThaikkandi/loyaltex)](https://github.com/SwaragThaikkandi/loyaltex)
+
+### Community
+
+[![License: GPL-3.0](https://img.shields.io/github/license/SwaragThaikkandi/loyaltex)](LICENSE)
+[![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg)](CODE_OF_CONDUCT.md)
+[![Documentation site](https://img.shields.io/badge/docs-API%20reference-blue)](https://swaragthaikkandi.github.io/loyaltex/)
 
 ---
 
@@ -184,12 +222,14 @@ release, so maintenance is automated:
 | [Codecov](codecov.yml) | every CI run | branch coverage ≥ 90 % for the project *and* for every patch, per-component reports |
 | [NVD audit](.github/workflows/nvd-audit.yml) | daily | known CVEs in the runtime (NIST NVD), tracked in an auto-managed issue |
 | [CodeQL](.github/workflows/codeql.yml) | push / PR / weekly | static security analysis |
+| [Bandit](.github/workflows/bandit.yml), [DevSkim](.github/workflows/devskim.yml), [OSSAR](.github/workflows/ossar.yml) | push / PR / weekly | Python security lint, insecure-pattern scan and Microsoft's open-source analyzers, all reported to the Security tab |
+| [Documentation](.github/workflows/docs.yml) | push / PR | API reference built with pdoc (any warning fails) and published to [GitHub Pages](https://swaragthaikkandi.github.io/loyaltex/) |
 | [OpenSSF Scorecard](.github/workflows/scorecard.yml) | weekly | supply-chain security posture, published publicly |
 | [Secret scanning](.github/workflows/secrets-scan.yml) | push / PR | leaked credentials (TruffleHog) |
 | [Dependency review](.github/workflows/dependency-review.yml) | PR | vulnerable or incompatibly licensed new dependencies |
 | [Dependabot](.github/dependabot.yml) | weekly | updates for SHA-pinned Actions and dev tooling |
 | [Package health](.github/workflows/health.yml) | weekly | next Python pre-release, newest tooling, pip-audit, coverage floor, **performance budget** |
-| [Release](.github/workflows/release.yml) | on GitHub release | PyPI Trusted Publishing (no tokens) + signed build provenance |
+| [Release](.github/workflows/release.yml) | on GitHub release | PyPI Trusted Publishing (no tokens), signed build provenance, wheel + sdist + provenance attached to the GitHub release |
 | [Stale bot](.github/workflows/stale.yml) | daily | tidy tracker; security issues are exempt |
 | [pre-commit](.pre-commit-config.yaml) | every commit | formatting, linting, secret detection locally |
 

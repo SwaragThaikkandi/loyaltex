@@ -41,11 +41,12 @@ dependencies = []
 [project.optional-dependencies]
 test = ["pytest>=8", "pytest-cov>=5", "coverage[toml]>=7.6", "python-docx>=1.1"]
 lint = ["ruff>=0.8", "mypy>=1.13", "bandit>=1.8"]
-dev = ["loyaltex[test,lint]", "build>=1.2", "twine>=6", "pre-commit>=4"]
+docs = ["pdoc>=15"]
+dev = ["loyaltex[test,lint,docs]", "build>=1.2", "twine>=6", "pre-commit>=4"]
 
 [project.urls]
 Homepage = "https://github.com/SwaragThaikkandi/loyaltex"
-Documentation = "https://github.com/SwaragThaikkandi/loyaltex#readme"
+Documentation = "https://swaragthaikkandi.github.io/loyaltex/"
 Issues = "https://github.com/SwaragThaikkandi/loyaltex/issues"
 Changelog = "https://github.com/SwaragThaikkandi/loyaltex/blob/main/CHANGELOG.md"
 Security = "https://github.com/SwaragThaikkandi/loyaltex/security/policy"

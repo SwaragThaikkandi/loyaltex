@@ -25,7 +25,9 @@ import os
 import platform
 import re
 import shutil
-import subprocess  # nosec B404 - only fixed local tools, argv lists, never a shell
+
+# Bandit B404 reviewed: only fixed local tools, argv lists, never a shell
+import subprocess  # nosec B404
 import sys
 import time
 import urllib.error
@@ -244,7 +246,8 @@ def _norm(name: str) -> str:
 
 def _tool_version(cmd: list[str]) -> str:
     try:
-        proc = subprocess.run(  # noqa: S603  # nosec B603 - fixed argv, no shell
+        # Bandit B603 reviewed: fixed argv, no shell
+        proc = subprocess.run(  # noqa: S603  # nosec B603
             cmd, capture_output=True, text=True, timeout=15, check=False
         )
     except (OSError, subprocess.SubprocessError):
@@ -260,7 +263,8 @@ def external_tools() -> list[Component]:
     pdftoppm = shutil.which("pdftoppm")
     if pdftoppm:
         try:
-            proc = subprocess.run(  # noqa: S603  # nosec B603 - fixed argv
+            # Bandit B603 reviewed: fixed argv
+            proc = subprocess.run(  # noqa: S603  # nosec B603
                 [pdftoppm, "-v"], capture_output=True, text=True, timeout=15, check=False
             )
             text = (proc.stdout or "") + (proc.stderr or "")
