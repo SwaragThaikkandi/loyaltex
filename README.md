@@ -226,6 +226,7 @@ release, so maintenance is automated:
 | Automation | When | What it guards |
 |---|---|---|
 | [CI](.github/workflows/ci.yml) | every push / PR | ruff, ruff-format, **mypy --strict**, Bandit; tests on Linux and Windows × Python 3.11-3.14 and on macOS with 3.11 and 3.14 (end-of-life Pythons are dropped); example paper must convert with zero warnings; wheel must install with **zero dependencies** |
+| [Retry runner shortages](.github/workflows/ci-retry.yml) | when CI fails | re-runs jobs that GitHub cancelled for lack of a (macOS) runner, never real failures, at most twice |
 | [Codecov](codecov.yml) | every CI run | branch coverage ≥ 90 % for the project *and* for every patch, per-component reports |
 | [NVD audit](.github/workflows/nvd-audit.yml) | daily | known CVEs in the runtime (NIST NVD), tracked in an auto-managed issue |
 | [CodeQL](.github/workflows/codeql.yml) | push / PR / weekly | static security analysis |
