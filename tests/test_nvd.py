@@ -66,6 +66,39 @@ def test_affects(match, hit):
     assert affects(cve("CVE-X", [match])["cve"], PY) is hit
 
 
+def test_disputed_cves_and_end_of_life_python(tmp_path):
+    tagged = cve("CVE-D1", [m()], METRICS)
+    tagged["cve"]["cveTags"] = [{"sourceIdentifier": "x", "tags": ["disputed"]}]
+    text_marked = cve("CVE-D2", [m()], METRICS)
+    text_marked["cve"]["descriptions"] = [{"lang": "en", "value": "** DISPUTED ** not a bug."}]
+    real = cve(
+        "CVE-R1",
+        [m()],
+        {"cvssMetricV31": [{"cvssData": {"baseScore": 5.0, "baseSeverity": "MEDIUM"}}]},
+    )
+    eol_py = Component("python", "3.10.22", "python", "python", "runtime")
+
+    def opener(req, timeout):
+        body = {
+            "totalResults": 3,
+            "resultsPerPage": 2000,
+            "vulnerabilities": [tagged, text_marked, real],
+        }
+        return FakeResp(json.dumps(body).encode())
+
+    rep = nvd.audit([eol_py], cache_dir=tmp_path, opener=opener, sleep=lambda s: None)
+    flags = {f.cve: f.disputed for f in rep.findings}
+    assert flags == {"CVE-D1": True, "CVE-D2": True, "CVE-R1": False}
+    assert rep.worst() == "MEDIUM" and rep.worst(include_disputed=True) == "CRITICAL"
+    d = rep.to_dict()
+    assert d["worst_severity"] == "MEDIUM" and d["components"][0]["end_of_life"] == "2026-10"
+    text = nvd.format_report(rep)
+    assert "1 known vulnerability (+2 disputed)" in text
+    assert "(disputed by the vendor)" in text and "reached end-of-life in 2026-10" in text
+    assert nvd.python_eol(PY) is None
+    assert nvd.python_eol(Component("pip", "3.10", "pypa", "pip")) is None
+
+
 def test_affects_prerelease_pin():
     rc = Component("python", "3.12.0rc1", "python", "python")
     assert affects(cve("C", [m("cpe:2.3:a:python:python:3.12.0:rc1:*")])["cve"], rc)

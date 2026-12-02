@@ -133,6 +133,11 @@ def _parser() -> argparse.ArgumentParser:
         default="NVD_API_KEY",
         help="environment variable holding an optional NVD API key",
     )
+    a.add_argument(
+        "--include-disputed",
+        action="store_true",
+        help="let CVEs the vendor disputes count towards --fail-on (ignored by default)",
+    )
     a.add_argument("--no-cache", action="store_true", help="always query the NVD")
     a.add_argument("--offline", action="store_true", help="use only cached NVD data (no network)")
     return p
@@ -242,7 +247,8 @@ def _audit(args: argparse.Namespace) -> int:
     if threshold != "NONE":
         order = ("NONE", "LOW", "MEDIUM", "HIGH", "CRITICAL")
         level = order.index(threshold)
-        if any(f.severity in order and order.index(f.severity) >= level for f in report.findings):
+        counted = [f for f in report.findings if args.include_disputed or not f.disputed]
+        if any(f.severity in order and order.index(f.severity) >= level for f in counted):
             return 1
     if report.errors and not report.findings:
         return 3

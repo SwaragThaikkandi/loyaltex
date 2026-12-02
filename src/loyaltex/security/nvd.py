@@ -97,6 +97,25 @@ class Finding:
     url: str
     published: str = ""
     known_exploited: bool = False
+    disputed: bool = False  # the vendor disputes that this is a vulnerability
+
+
+# Python feature releases past end-of-life (no more security fixes), per PEP 602 / the
+# release schedules. A finding on these can only be fixed by upgrading Python.
+PYTHON_EOL: dict[str, str] = {
+    "3.6": "2021-12",
+    "3.7": "2023-06",
+    "3.8": "2024-10",
+    "3.9": "2025-10",
+    "3.10": "2026-10",
+}
+
+
+def python_eol(comp: Component) -> str | None:
+    """End-of-life month of the Python feature release *comp* runs on, if it is EOL."""
+    if comp.vendor != "python" or comp.product != "python":
+        return None
+    return PYTHON_EOL.get(".".join(comp.version.split(".")[:2]))
 
 
 @dataclass(slots=True)
@@ -107,9 +126,12 @@ class AuditReport:
     skipped: list[str] = field(default_factory=list)
     checked_at: str = ""
 
-    def worst(self) -> str:
+    def worst(self, include_disputed: bool = False) -> str:
+        """Highest severity found; disputed CVEs are ignored unless asked for."""
         worst = "NONE"
         for f in self.findings:
+            if f.disputed and not include_disputed:
+                continue
             if f.severity in SEVERITIES and SEVERITIES.index(f.severity) > SEVERITIES.index(worst):
                 worst = f.severity
         return worst
@@ -119,7 +141,9 @@ class AuditReport:
             "tool": f"loyaltex {__version__}",
             "source": "https://nvd.nist.gov",
             "checked_at": self.checked_at,
-            "components": [asdict(c) | {"cpe": c.cpe} for c in self.components],
+            "components": [
+                asdict(c) | {"cpe": c.cpe, "end_of_life": python_eol(c)} for c in self.components
+            ],
             "findings": [
                 {
                     **{k: v for k, v in asdict(f).items() if k != "component"},
@@ -493,10 +517,21 @@ def audit(
                             NVD_DETAIL + cid,
                             str(cve.get("published", ""))[:10],
                             "cisaExploitAdd" in cve,
+                            _is_disputed(cve),
                         )
                     )
     report.findings.sort(key=lambda f: (-(f.score or 0.0), f.cve))
     return report
+
+
+def _is_disputed(cve: dict[str, Any]) -> bool:
+    for tag in cve.get("cveTags", []) or []:
+        if "disputed" in (tag.get("tags") or []):
+            return True
+    return any(
+        str(d.get("value", "")).lstrip().startswith("** DISPUTED **")
+        for d in cve.get("descriptions", []) or []
+    )
 
 
 def format_report(report: AuditReport) -> str:
@@ -506,17 +541,26 @@ def format_report(report: AuditReport) -> str:
         per.setdefault(f.component, []).append(f)
     for c in report.components:
         found = per.get(c, [])
+        real = [f for f in found if not f.disputed]
+        n_disp = len(found) - len(real)
         status = (
-            f"{len(found)} known vulnerabilit{'y' if len(found) == 1 else 'ies'}"
-            if found
+            f"{len(real)} known vulnerabilit{'y' if len(real) == 1 else 'ies'}"
+            if real
             else "no known vulnerabilities"
-        )
-        mark = "[!!]" if found else "[ok]"
+        ) + (f" (+{n_disp} disputed)" if n_disp else "")
+        mark = "[!!]" if real else "[ok]"
         lines.append(f"{mark} {c.name} {c.version} ({c.cpe}) - {status}")
+        eol = python_eol(c)
+        if eol:
+            lines.append(
+                f"     ! Python {'.'.join(c.version.split('.')[:2])} reached end-of-life in {eol} "
+                "and gets no more security fixes: upgrade Python."
+            )
         for f in found:
             score = f"{f.score:.1f}" if isinstance(f.score, (int, float)) else "n/a"
             kev = "  ** known exploited (CISA KEV) **" if f.known_exploited else ""
-            lines.append(f"     {f.cve:<16} {f.severity:<8} {score:>4}  {f.url}{kev}")
+            disp = "  (disputed by the vendor)" if f.disputed else ""
+            lines.append(f"     {f.cve:<16} {f.severity:<8} {score:>4}  {f.url}{kev}{disp}")
             if f.summary:
                 lines.append(f"       {f.summary}")
     if report.skipped:
@@ -524,5 +568,5 @@ def format_report(report: AuditReport) -> str:
         lines += [f"  - {s}" for s in report.skipped]
     if report.errors:
         lines += ["", "Errors:"] + [f"  - {e}" for e in report.errors]
-    lines += ["", f"Worst severity: {report.worst()}"]
+    lines += ["", f"Worst severity: {report.worst()} (disputed CVEs not counted)"]
     return "\n".join(lines)

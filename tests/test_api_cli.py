@@ -137,6 +137,11 @@ def test_cli_audit(monkeypatch, tmp_path, capsys):
         main(["audit", "-r", str(req), "--cpe", "foo=v:p", "--no-tools", "--fail-on", "none"]) == 0
     )
     assert main(["audit", "--cpe", "broken"]) == 2
+    disputed = _fake_report()
+    disputed.findings[0].disputed = True
+    monkeypatch.setattr(nvd, "audit", lambda comps, **kw: disputed)
+    assert main(["audit"]) == 0  # disputed CVEs don't fail the audit by default
+    assert main(["audit", "--include-disputed"]) == 1
     assert main(["audit", "-r", str(tmp_path / "nope.txt")]) == 1
     monkeypatch.setattr(nvd, "audit", lambda comps, **kw: nvd.AuditReport([], errors=["x"]))
     assert main(["audit"]) == 3

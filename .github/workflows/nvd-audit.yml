@@ -40,7 +40,7 @@ jobs:
       fail-fast: false
       max-parallel: 2 # be gentle with the public NVD API
       matrix:
-        python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        python: ["3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
@@ -51,7 +51,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
-      - run: pip install .
+      - name: Install loyaltex with up-to-date packaging tools
+        # audit what a user who keeps pip/setuptools current runs, not the runner image's leftovers
+        run: python -m pip install --upgrade pip setuptools && pip install .
       - name: Query the NVD
         env:
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
@@ -97,18 +99,32 @@ jobs:
             const dir = 'reports';
             const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.endsWith('.json')) : [];
             if (files.length === 0) { core.setFailed('No audit reports were produced.'); return; }
-            const rows = new Map();
+            const rows = new Map();      // findings that count
+            const disputed = new Map();  // CVEs the vendor disputes: listed, never counted
+            const eol = new Map();       // end-of-life Python versions seen
             const errors = [];
             let worst = 'NONE';
             for (const f of files) {
               const r = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
               for (const e of r.errors || []) errors.push(`${f}: ${e}`);
+              for (const c of r.components || []) {
+                if (c.end_of_life) eol.set(`${c.name} ${c.version}`, c.end_of_life);
+              }
               for (const x of r.findings || []) {
                 const key = `${x.cve}|${x.component}|${x.version}`;
-                if (!rows.has(key)) rows.set(key, x);
-                if (order.indexOf(x.severity) > order.indexOf(worst)) worst = x.severity;
+                const target = x.disputed ? disputed : rows;
+                if (!target.has(key)) target.set(key, x);
+                if (!x.disputed && order.indexOf(x.severity) > order.indexOf(worst)) worst = x.severity;
               }
             }
+            const table = (items) => {
+              let t = `| CVE | Severity | CVSS | Component | Version | KEV |\n|---|---|---|---|---|---|\n`;
+              for (const x of [...items].sort((a, b) => (b.score || 0) - (a.score || 0))) {
+                t += `| [${x.cve}](${x.url}) | ${x.severity} | ${x.score ?? 'n/a'} | ` +
+                  `${x.component} | ${x.version} | ${x.known_exploited ? 'yes' : ''} |\n`;
+              }
+              return t;
+            };
             const { owner, repo } = context.repo;
             const title = 'Security: known vulnerabilities reported by the NVD audit';
             const label = 'nvd-audit';
@@ -117,25 +133,38 @@ jobs:
               description: 'Opened automatically by the NVD vulnerability audit' }); } catch (e) {}
             const open = await github.rest.issues.listForRepo({ owner, repo, state: 'open', labels: label });
             const existing = open.data.find(i => i.title === title);
+            const disputedNote = disputed.size
+              ? ` (${disputed.size} disputed CVE${disputed.size === 1 ? '' : 's'} not counted)` : '';
             if (rows.size === 0) {
-              await core.summary.addRaw('No known vulnerabilities found in the NVD.').write();
+              await core.summary.addRaw(`No known vulnerabilities found in the NVD${disputedNote}.`).write();
               if (existing) {
                 await github.rest.issues.createComment({ owner, repo, issue_number: existing.number,
-                  body: `The [latest NVD audit](${run}) found no known vulnerabilities. Closing.` });
+                  body: `The [latest NVD audit](${run}) found no known vulnerabilities${disputedNote}. Closing.` });
                 await github.rest.issues.update({ owner, repo, issue_number: existing.number, state: 'closed' });
               }
             } else {
-              const sorted = [...rows.values()].sort((a, b) => (b.score || 0) - (a.score || 0));
               let body = `The [scheduled NVD audit](${run}) found **${rows.size}** known ` +
-                `vulnerabilities (worst: **${worst}**) in software loyaltex runs on.\n\n` +
-                `| CVE | Severity | CVSS | Component | Version | KEV |\n|---|---|---|---|---|---|\n`;
-              for (const x of sorted) {
-                body += `| [${x.cve}](${x.url}) | ${x.severity} | ${x.score ?? 'n/a'} | ` +
-                  `${x.component} | ${x.version} | ${x.known_exploited ? 'yes' : ''} |\n`;
+                `vulnerabilities (worst: **${worst}**) in software loyaltex runs on${disputedNote}.\n\n` +
+                `### What this means\n\n` +
+                `* The audit runs on the **newest patch release** of every supported Python and on the ` +
+                `newest pip/setuptools. A finding here therefore has **no fixed release yet**: it clears ` +
+                `automatically once upstream ships a fix, and nothing in loyaltex needs to change.\n` +
+                `* loyaltex has no runtime dependencies, so these are vulnerabilities in the ` +
+                `interpreter or packaging tools around it. Most concern standard-library modules ` +
+                `loyaltex does not use (check the CVE text).\n` +
+                `* **Users:** keep Python on the latest patch release and run \`loyaltex audit\` ` +
+                `to check your own installation.\n\n` +
+                table(rows.values());
+              if (eol.size) {
+                body += `\n> [!WARNING]\n> End-of-life Python detected (no more security fixes): ` +
+                  [...eol].map(([k, v]) => `${k} (EOL ${v})`).join(', ') + `.\n`;
+              }
+              if (disputed.size) {
+                body += `\n<details><summary>${disputed.size} CVE(s) disputed by the vendor ` +
+                  `(listed for transparency, not counted)</summary>\n\n${table(disputed.values())}\n</details>\n`;
               }
               if (errors.length) body += `\n<details><summary>Errors</summary>\n\n${errors.join('\n')}\n</details>\n`;
-              body += `\nUsers: run \`loyaltex audit\` to check your own installation.\n` +
-                `Source: [NIST National Vulnerability Database](https://nvd.nist.gov). ` +
+              body += `\nSource: [NIST National Vulnerability Database](https://nvd.nist.gov). ` +
                 `This issue is updated by every run and closed automatically once clean.`;
               if (existing) {
                 await github.rest.issues.update({ owner, repo, issue_number: existing.number, body });

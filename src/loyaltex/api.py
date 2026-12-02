@@ -49,9 +49,9 @@ class ConvertOptions:
         if self.timestamp:
             epoch = os.environ.get("SOURCE_DATE_EPOCH")
             when = (
-                _dt.datetime.fromtimestamp(int(epoch), _dt.timezone.utc)
+                _dt.datetime.fromtimestamp(int(epoch), _dt.UTC)
                 if epoch
-                else _dt.datetime.now(_dt.timezone.utc)
+                else _dt.datetime.now(_dt.UTC)
             )
             created = when.strftime("%Y-%m-%dT%H:%M:%SZ")
         return WriterOptions(

@@ -28,7 +28,7 @@ converting.
 [![Status](https://img.shields.io/pypi/status/loyaltex)](https://pypi.org/project/loyaltex/)
 [![Implementation](https://img.shields.io/pypi/implementation/loyaltex)](https://pypi.org/project/loyaltex/)
 [![Wheel](https://img.shields.io/pypi/wheel/loyaltex)](https://pypi.org/project/loyaltex/)
-[![Downloads](https://static.pepy.tech/badge/loyaltex)](https://pepy.tech/project/loyaltex)
+[![Downloads](https://img.shields.io/pepy/dt/loyaltex)](https://pepy.tech/project/loyaltex)
 
 ### Security
 
@@ -57,9 +57,9 @@ converting.
 [![Files](https://img.shields.io/github/directory-file-count/SwaragThaikkandi/loyaltex)](https://github.com/SwaragThaikkandi/loyaltex)
 [![Repo size](https://img.shields.io/github/repo-size/SwaragThaikkandi/loyaltex)](https://github.com/SwaragThaikkandi/loyaltex)
 [![Last commit](https://img.shields.io/github/last-commit/SwaragThaikkandi/loyaltex)](https://github.com/SwaragThaikkandi/loyaltex/commits/main)
-[![Contributors](https://img.shields.io/github/contributors/SwaragThaikkandi/loyaltex)](https://github.com/SwaragThaikkandi/loyaltex/graphs/contributors)
+[![Contributors](https://img.shields.io/github/contributors/SwaragThaikkandi/loyaltex?color=blue)](https://github.com/SwaragThaikkandi/loyaltex/graphs/contributors)
 [![Discussions](https://img.shields.io/github/discussions/SwaragThaikkandi/loyaltex)](https://github.com/SwaragThaikkandi/loyaltex/discussions)
-[![Created](https://img.shields.io/github/created-at/SwaragThaikkandi/loyaltex)](https://github.com/SwaragThaikkandi/loyaltex)
+[![Created](https://img.shields.io/github/created-at/SwaragThaikkandi/loyaltex?color=blue)](https://github.com/SwaragThaikkandi/loyaltex)
 
 ### Community
 
@@ -113,7 +113,7 @@ or, for the latest development version:
 pip install git+https://github.com/SwaragThaikkandi/loyaltex.git
 ```
 
-loyaltex needs Python ≥ 3.10 and **no other packages**.
+loyaltex needs Python ≥ 3.11 and **no other packages**.
 
 ## Quick start
 
@@ -205,6 +205,10 @@ loyaltex audit --offline            # re-read the last results without any netwo
 * Exit status: `0` clean, `1` findings at/above `--fail-on` (default `high`),
   `3` the NVD could not be reached.
 * Known-exploited vulnerabilities (CISA KEV) are highlighted.
+* CVEs that the vendor *disputes* (for example pip's CVE-2018-20225) are listed but not
+  counted towards `--fail-on`; add `--include-disputed` to count them.
+* End-of-life Python versions are flagged, because their CVEs will never be fixed: the
+  only remedy is upgrading Python.
 
 The [NVD audit workflow](.github/workflows/nvd-audit.yml) runs the same check **every
 day** for every supported Python version. It keeps one GitHub issue (label `nvd-audit`)
@@ -218,7 +222,7 @@ release, so maintenance is automated:
 
 | Automation | When | What it guards |
 |---|---|---|
-| [CI](.github/workflows/ci.yml) | every push / PR | ruff, ruff-format, **mypy --strict**, Bandit; tests on Linux, Windows and macOS × Python 3.10-3.14; example paper must convert with zero warnings; wheel must install with **zero dependencies** |
+| [CI](.github/workflows/ci.yml) | every push / PR | ruff, ruff-format, **mypy --strict**, Bandit; tests on Linux, Windows and macOS × Python 3.11-3.14 (end-of-life Pythons are dropped); example paper must convert with zero warnings; wheel must install with **zero dependencies** |
 | [Codecov](codecov.yml) | every CI run | branch coverage ≥ 90 % for the project *and* for every patch, per-component reports |
 | [NVD audit](.github/workflows/nvd-audit.yml) | daily | known CVEs in the runtime (NIST NVD), tracked in an auto-managed issue |
 | [CodeQL](.github/workflows/codeql.yml) | push / PR / weekly | static security analysis |

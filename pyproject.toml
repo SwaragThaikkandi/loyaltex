@@ -9,7 +9,7 @@ description = "Convert LaTeX papers to Word (.docx) with native, editable equati
 readme = "README.md"
 license = "GPL-3.0-only"
 license-files = ["LICENSE"]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 authors = [{ name = "Swarag Thaikkandi" }]
 keywords = [
   "latex", "word", "docx", "omml", "equations", "bibtex", "citations",
@@ -23,7 +23,6 @@ classifiers = [
   "Operating System :: OS Independent",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3 :: Only",
-  "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
@@ -102,7 +101,7 @@ output = "coverage.xml"
 # --------------------------------------------------------------------------
 [tool.ruff]
 line-length = 100
-target-version = "py310"
+target-version = "py311"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
@@ -123,7 +122,7 @@ ignore = [
 "tests/**" = ["S101", "S603", "S607", "PLW", "PLR", "S108", "RUF012"]
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.11"
 strict = true
 warn_unreachable = true
 files = ["src/loyaltex"]

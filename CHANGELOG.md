@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 - Released under the GNU General Public License v3.0 (`GPL-3.0-only`).
+- Requires Python 3.11 or newer (3.10 reached end-of-life in October 2026).
 - LaTeX → DOCX conversion using only the Python standard library.
 - LaTeX math → native Word equations (OMML): fractions, roots, scripts, n-ary operators,
   limits, functions, `\left…\right` delimiters, accents, matrices, `cases`, `aligned`,
@@ -22,9 +23,12 @@ All notable changes to this project are documented here. The format follows
 - Footnotes, figures (PNG/JPEG/GIF/BMP, PDF/EPS via local poppler/Ghostscript), tables
   with booktabs rules and merged cells, lists, theorems/proofs, verbatim code, title
   block, abstract, keywords, pre-filled table of contents.
-- `loyaltex audit`: opt-in vulnerability audit against the NIST NVD.
+- `loyaltex audit`: opt-in vulnerability audit against the NIST NVD; flags end-of-life
+  Pythons and lists vendor-disputed CVEs without counting them (`--include-disputed`).
 - Sandboxed file access, link-scheme allowlist, reproducible output with no personal
   metadata.
-- CI on Linux/Windows/macOS × Python 3.10-3.14, Codecov, daily NVD audit with an
+- CI on Linux/Windows/macOS × Python 3.11-3.14, Codecov, daily NVD audit with an
   auto-managed issue, CodeQL, OpenSSF Scorecard, TruffleHog, dependency review,
-  Dependabot, weekly health checks and Trusted-Publishing releases.
+  Dependabot, Bandit, DevSkim, OSSAR, weekly health checks, API docs on GitHub Pages
+  and Trusted-Publishing releases that attach the wheel, sdist and signed provenance
+  to the GitHub release.
