@@ -3,8 +3,10 @@
 #
 # * Each supported Python version is audited with `loyaltex audit --scope env`
 #   (the interpreter, pip/setuptools and the helper tools on the runner).
-# * Findings are collected into ONE pinned GitHub issue labelled `nvd-audit`,
-#   updated in place every run and closed automatically when everything is clean.
+# * Findings are collected into ONE GitHub issue labelled `nvd-audit`, updated in
+#   place every run and closed automatically when everything is clean.
+# * Closing the issue by hand acknowledges its findings: it stays closed until a
+#   vulnerability appears that it did not list, then it is reopened with a comment.
 # * The workflow (and its README badge) turns red when a finding is at or above
 #   FAIL_ON, so users see the warning on the project page as well.
 #
@@ -131,8 +133,19 @@ jobs:
             const run = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
             try { await github.rest.issues.createLabel({ owner, repo, name: label, color: 'b60205',
               description: 'Opened automatically by the NVD vulnerability audit' }); } catch (e) {}
-            const open = await github.rest.issues.listForRepo({ owner, repo, state: 'open', labels: label });
-            const existing = open.data.find(i => i.title === title);
+            const listed = await github.rest.issues.listForRepo({
+              owner, repo, state: 'all', labels: label, sort: 'created', direction: 'desc', per_page: 30 });
+            const ours = listed.data.filter(i => i.title === title && !i.pull_request);
+            const existing = ours.find(i => i.state === 'open');
+            const lastClosed = existing ? undefined : ours.find(i => i.state === 'closed');
+            // Findings an issue body already lists: rows of its main table (not the disputed section).
+            const listedKeys = (b) => {
+              const main = (b || '').split('<details>')[0];
+              const re = /^\| \[(CVE-[^\]]+)\]\([^)]*\) \| [^|]* \| [^|]* \| ([^|]+?) \| ([^|]+?) \|/gm;
+              const keys = new Set();
+              for (const m of main.matchAll(re)) keys.add(`${m[1]}|${m[2].trim()}|${m[3].trim()}`);
+              return keys;
+            };
             const disputedNote = disputed.size
               ? ` (${disputed.size} disputed CVE${disputed.size === 1 ? '' : 's'} not counted)` : '';
             if (rows.size === 0) {
@@ -168,6 +181,18 @@ jobs:
                 `This issue is updated by every run and closed automatically once clean.`;
               if (existing) {
                 await github.rest.issues.update({ owner, repo, issue_number: existing.number, body });
+              } else if (lastClosed) {
+                const seen = listedKeys(lastClosed.body);
+                const fresh = [...rows.keys()].filter(k => !seen.has(k));
+                if (fresh.length === 0) {
+                  core.notice(`Findings unchanged since #${lastClosed.number} was closed (acknowledged); leaving it closed.`);
+                } else {
+                  await github.rest.issues.update({ owner, repo, issue_number: lastClosed.number,
+                    body, state: 'open' });
+                  const list = fresh.map(k => { const [c, comp, ver] = k.split('|'); return `* ${c} (${comp} ${ver})`; });
+                  await github.rest.issues.createComment({ owner, repo, issue_number: lastClosed.number,
+                    body: `Reopened by the [NVD audit](${run}): new since this issue was closed:\n\n${list.join('\n')}` });
+                }
               } else {
                 await github.rest.issues.create({ owner, repo, title, body, labels: [label, 'security'] });
               }

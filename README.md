@@ -214,6 +214,9 @@ The [NVD audit workflow](.github/workflows/nvd-audit.yml) runs the same check **
 day** for every supported Python version. It keeps one GitHub issue (label `nvd-audit`)
 up to date with the findings, closes it automatically when everything is clean, and turns
 the badge above red on critical findings, so users are warned on the project page too.
+Closing the issue yourself marks its findings as acknowledged: it stays closed until a
+vulnerability appears that it did not already list, and is then reopened with a comment
+naming the new CVEs.
 
 ## Automations that keep the package healthy
 
@@ -222,7 +225,7 @@ release, so maintenance is automated:
 
 | Automation | When | What it guards |
 |---|---|---|
-| [CI](.github/workflows/ci.yml) | every push / PR | ruff, ruff-format, **mypy --strict**, Bandit; tests on Linux, Windows and macOS × Python 3.11-3.14 (end-of-life Pythons are dropped); example paper must convert with zero warnings; wheel must install with **zero dependencies** |
+| [CI](.github/workflows/ci.yml) | every push / PR | ruff, ruff-format, **mypy --strict**, Bandit; tests on Linux and Windows × Python 3.11-3.14 and on macOS with 3.11 and 3.14 (end-of-life Pythons are dropped); example paper must convert with zero warnings; wheel must install with **zero dependencies** |
 | [Codecov](codecov.yml) | every CI run | branch coverage ≥ 90 % for the project *and* for every patch, per-component reports |
 | [NVD audit](.github/workflows/nvd-audit.yml) | daily | known CVEs in the runtime (NIST NVD), tracked in an auto-managed issue |
 | [CodeQL](.github/workflows/codeql.yml) | push / PR / weekly | static security analysis |
