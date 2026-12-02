@@ -70,5 +70,11 @@ any number that changed, then exports a PDF for visual inspection.
 ## Releasing
 
 1. Update `version` in `pyproject.toml` and `src/loyaltex/_version.py`, and `CHANGELOG.md`.
-2. Create a GitHub release with tag `vX.Y.Z`. The release workflow builds, attests and
-   publishes to PyPI via Trusted Publishing.
+2. Push a tag: `git tag vX.Y.Z && git push origin vX.Y.Z`. The release workflow checks the
+   tag matches the version, builds, attests, publishes to PyPI via Trusted Publishing and
+   creates the GitHub release (notes from `CHANGELOG.md`) with the wheel, sdist and signed
+   provenance attached.
+
+One-time setup (already needed for the first release): on pypi.org add a *pending
+publisher* with owner `SwaragThaikkandi`, repository `loyaltex`, workflow `release.yml`,
+environment `pypi`.
