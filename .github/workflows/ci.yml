@@ -10,6 +10,10 @@ on:
 
 permissions: read-all
 
+# Security pins maintained by the NVD remediation bot apply to every pip install.
+env:
+  PIP_CONSTRAINT: constraints/security.txt
+
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true

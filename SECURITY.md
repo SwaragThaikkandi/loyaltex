@@ -47,5 +47,8 @@ from other people. The design goals are:
   [NIST NVD](https://nvd.nist.gov).
 * A [daily workflow](.github/workflows/nvd-audit.yml) audits every supported Python
   version and keeps a public issue labelled `nvd-audit` up to date.
+* The same workflow's remediation bot opens a pull request that pins fixed releases in
+  `constraints/security.txt` and keeps [SECURITY-ADVISORIES.md](SECURITY-ADVISORIES.md)
+  (the current findings and what to do about each) up to date.
 * CodeQL, Bandit, OpenSSF Scorecard, TruffleHog secret scanning, dependency review and
   Dependabot run on the repository (see the README).

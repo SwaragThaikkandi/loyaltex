@@ -98,6 +98,7 @@ class Finding:
     published: str = ""
     known_exploited: bool = False
     disputed: bool = False  # the vendor disputes that this is a vulnerability
+    fixed_in: str | None = None  # first release of this component's branch without the CVE
 
 
 # Python feature releases past end-of-life (no more security fixes), per PEP 602 / the
@@ -218,8 +219,8 @@ def _in_range(version: str, match: dict[str, Any], crit_version: str, crit_updat
     return not (vee and _cmp(version, vee) >= 0)
 
 
-def affects(cve: dict[str, Any], comp: Component) -> bool:
-    """True if any *vulnerable* CPE match in *cve* covers ``comp.version``."""
+def _covering_matches(cve: dict[str, Any], comp: Component) -> Iterable[dict[str, Any]]:
+    """The *vulnerable* CPE matches of *cve* whose range covers ``comp.version``."""
     for config in cve.get("configurations", []) or []:
         for node in config.get("nodes", []) or []:
             for m in node.get("cpeMatch", []) or []:
@@ -230,8 +231,25 @@ def affects(cve: dict[str, Any], comp: Component) -> bool:
                     continue
                 update = crit[6] if len(crit) > 6 else "*"
                 if _in_range(comp.version, m, crit[5], update):
-                    return True
-    return False
+                    yield m
+
+
+def affects(cve: dict[str, Any], comp: Component) -> bool:
+    """True if any *vulnerable* CPE match in *cve* covers ``comp.version``."""
+    return any(True for _ in _covering_matches(cve, comp))
+
+
+def fixed_version(cve: dict[str, Any], comp: Component) -> str | None:
+    """First release that fixes *cve* on ``comp``'s branch, or None if NVD names none.
+
+    NVD records the fix as ``versionEndExcluding`` of the range that contains the
+    affected version (e.g. ``3.12.0 <= v < 3.12.17`` means 3.12.17 is fixed). If any
+    covering range is open-ended or pinned to a single version, no fix is known.
+    """
+    bounds = [m.get("versionEndExcluding") for m in _covering_matches(cve, comp)]
+    if not bounds or not all(bounds):
+        return None
+    return max((str(b) for b in bounds), key=version_key)
 
 
 def _severity(cve: dict[str, Any]) -> tuple[str, float | None]:
@@ -518,6 +536,7 @@ def audit(
                             str(cve.get("published", ""))[:10],
                             "cisaExploitAdd" in cve,
                             _is_disputed(cve),
+                            fixed_version(cve, comp),
                         )
                     )
     report.findings.sort(key=lambda f: (-(f.score or 0.0), f.cve))
@@ -560,7 +579,10 @@ def format_report(report: AuditReport) -> str:
             score = f"{f.score:.1f}" if isinstance(f.score, (int, float)) else "n/a"
             kev = "  ** known exploited (CISA KEV) **" if f.known_exploited else ""
             disp = "  (disputed by the vendor)" if f.disputed else ""
-            lines.append(f"     {f.cve:<16} {f.severity:<8} {score:>4}  {f.url}{kev}{disp}")
+            fix = f"fixed in {f.fixed_in}" if f.fixed_in else "no fixed release yet"
+            lines.append(
+                f"     {f.cve:<16} {f.severity:<8} {score:>4}  {fix:<22} {f.url}{kev}{disp}"
+            )
             if f.summary:
                 lines.append(f"       {f.summary}")
     if report.skipped:

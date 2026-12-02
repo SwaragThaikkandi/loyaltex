@@ -12,6 +12,10 @@ on:
 
 permissions: read-all
 
+# Security pins maintained by the NVD remediation bot apply to every pip install.
+env:
+  PIP_CONSTRAINT: constraints/security.txt
+
 concurrency:
   group: pages-${{ github.ref }}
   cancel-in-progress: false
@@ -36,7 +40,7 @@ jobs:
           pdoc loyaltex loyaltex.api loyaltex.cli loyaltex.model loyaltex.latex \
             loyaltex.math.omml loyaltex.math.symbols loyaltex.bib loyaltex.bib.bibtex \
             loyaltex.bib.style loyaltex.bib.word_sources loyaltex.docx loyaltex.docx.writer \
-            loyaltex.docx.images loyaltex.docx.parts loyaltex.security.nvd \
+            loyaltex.docx.images loyaltex.docx.parts loyaltex.security.nvd loyaltex.security.remediate \
             --docformat numpy \
             --footer-text "loyaltex $(python -c 'import loyaltex; print(loyaltex.__version__)')" \
             -o site 2>&1 | tee pdoc.log

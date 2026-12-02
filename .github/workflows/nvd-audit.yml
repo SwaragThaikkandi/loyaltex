@@ -9,6 +9,12 @@
 #   vulnerability appears that it did not list, then it is reopened with a comment.
 # * The workflow (and its README badge) turns red when a finding is at or above
 #   FAIL_ON, so users see the warning on the project page as well.
+# * The development environment (test, lint, docs and build tools) is audited too.
+# * Remediation bot: regenerates constraints/security.txt (pins of first fixed
+#   releases, enforced in CI through PIP_CONSTRAINT) and SECURITY-ADVISORIES.md,
+#   and opens or updates ONE pull request with the details. It is closed again
+#   once main already contains everything. Needs: Settings > Actions > General >
+#   "Allow GitHub Actions to create and approve pull requests".
 #
 # Optional: add an `NVD_API_KEY` repository secret (free from
 # https://nvd.nist.gov/developers/request-an-api-key) for higher rate limits.
@@ -23,6 +29,7 @@ on:
     paths:
       - pyproject.toml
       - src/loyaltex/security/**
+      - constraints/**
       - .github/workflows/nvd-audit.yml
 
 permissions: read-all
@@ -33,6 +40,7 @@ concurrency:
 
 env:
   FAIL_ON: CRITICAL
+  PIP_CONSTRAINT: constraints/security.txt
 
 jobs:
   audit:
@@ -74,9 +82,42 @@ jobs:
           path: nvd-${{ matrix.python }}.json
           retention-days: 30
 
+  audit-dev:
+    name: Audit (development tools)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install every development extra (test, lint, docs, build, pre-commit)
+        run: python -m pip install --upgrade pip setuptools && pip install -e ".[dev]"
+      - name: Query the NVD
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+          LOYALTEX_CACHE_DIR: ${{ runner.temp }}/nvd-cache
+        run: |
+          loyaltex audit --scope env --no-tools --json --output nvd-dev.json --fail-on none
+          {
+            echo "### NVD audit - development tools"
+            echo '```'
+            loyaltex audit --scope env --no-tools --offline --fail-on none
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nvd-report-dev
+          path: nvd-dev.json
+          retention-days: 30
+
   report:
     name: Publish findings
-    needs: audit
+    needs: [audit, audit-dev]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     permissions:
@@ -120,10 +161,12 @@ jobs:
               }
             }
             const table = (items) => {
-              let t = `| CVE | Severity | CVSS | Component | Version | KEV |\n|---|---|---|---|---|---|\n`;
+              let t = `| CVE | Severity | CVSS | Component | Version | Fixed in | KEV |\n` +
+                `|---|---|---|---|---|---|---|\n`;
               for (const x of [...items].sort((a, b) => (b.score || 0) - (a.score || 0))) {
                 t += `| [${x.cve}](${x.url}) | ${x.severity} | ${x.score ?? 'n/a'} | ` +
-                  `${x.component} | ${x.version} | ${x.known_exploited ? 'yes' : ''} |\n`;
+                  `${x.component} | ${x.version} | ${x.fixed_in ?? 'not yet'} | ` +
+                  `${x.known_exploited ? 'yes' : ''} |\n`;
               }
               return t;
             };
@@ -201,3 +244,100 @@ jobs:
             if (order.indexOf(worst) >= order.indexOf(failOn) && failOn !== 'NONE') {
               core.setFailed(`NVD audit: ${worst} severity findings (threshold ${failOn}).`);
             }
+
+  remediate:
+    name: Remediation pull request
+    needs: [audit, audit-dev]
+    if: ${{ always() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the bot branch
+      pull-requests: write # open / update / close the remediation PR
+      actions: write # start CI on the bot branch (PRs opened by GITHUB_TOKEN trigger nothing)
+    env:
+      BRANCH: nvd-bot/remediation
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: pip install .
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: nvd-report-*
+          path: ${{ runner.temp }}/reports
+          merge-multiple: true
+      - name: Write remediation files
+        run: >
+          python -m loyaltex.security.remediate --reports "$RUNNER_TEMP/reports"
+          --pr-body "$RUNNER_TEMP/pr-body.md" --run-url "$RUN_URL"
+      - name: Commit to the bot branch when something changed
+        id: commit
+        run: |
+          files="constraints/security.txt SECURITY-ADVISORIES.md"
+          if [ -z "$(git status --porcelain -- $files)" ]; then
+            echo "main already has everything"; echo "state=clean" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if git rev-parse -q --verify "origin/$BRANCH" > /dev/null \
+             && git diff --quiet "origin/$BRANCH" -- $files \
+             && [ "$(git merge-base "origin/$BRANCH" HEAD)" = "$(git rev-parse HEAD)" ]; then
+            echo "the open remediation branch is already up to date"
+            echo "state=unchanged" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add $files
+          git commit -q -m "security: remediate NVD audit findings" -m "Generated by the NVD remediation bot: $RUN_URL"
+          git push --force origin "$BRANCH"
+          echo "state=pushed" >> "$GITHUB_OUTPUT"
+      - name: Open, update or close the remediation pull request
+        if: ${{ steps.commit.outputs.state != 'unchanged' }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          STATE: ${{ steps.commit.outputs.state }}
+        with:
+          script: |
+            const fs = require('fs');
+            const { owner, repo } = context.repo;
+            const head = process.env.BRANCH;
+            const title = 'security: remediate NVD audit findings';
+            const open = await github.rest.pulls.list({ owner, repo, state: 'open', head: `${owner}:${head}` });
+            const existing = open.data[0];
+            if (process.env.STATE === 'clean') {
+              if (existing) {
+                await github.rest.issues.createComment({ owner, repo, issue_number: existing.number,
+                  body: `main already contains every remediation ([NVD audit](${process.env.RUN_URL})). Closing.` });
+                await github.rest.pulls.update({ owner, repo, pull_number: existing.number, state: 'closed' });
+              }
+              return;
+            }
+            const body = fs.readFileSync(`${process.env.RUNNER_TEMP}/pr-body.md`, 'utf8');
+            let pr;
+            try {
+              if (existing) {
+                pr = (await github.rest.pulls.update({ owner, repo, pull_number: existing.number, title, body })).data;
+              } else {
+                pr = (await github.rest.pulls.create({ owner, repo, head, base: 'main', title, body })).data;
+                await github.rest.issues.addLabels({ owner, repo, issue_number: pr.number,
+                  labels: ['security', 'nvd-audit'] });
+              }
+            } catch (e) {
+              if (e.status === 403) {
+                core.setFailed('GitHub Actions is not allowed to open pull requests here. Enable it in ' +
+                  'Settings > Actions > General > Workflow permissions > "Allow GitHub Actions to create ' +
+                  'and approve pull requests", then re-run this workflow.');
+                return;
+              }
+              throw e;
+            }
+            core.notice(`Remediation pull request: ${pr.html_url}`);
+            // Pull requests opened with GITHUB_TOKEN start no workflows: run CI on the branch explicitly
+            // so the pinned versions are tested before anyone merges.
+            await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id: 'ci.yml', ref: head });

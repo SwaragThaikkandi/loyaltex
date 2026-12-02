@@ -1,0 +1,6 @@
+# Security constraints maintained by the NVD remediation bot (loyaltex.security.remediate).
+#
+# Every line pins the first release that fixes a known vulnerability reported by the
+# NIST National Vulnerability Database. CI exports this file as PIP_CONSTRAINT, so no
+# workflow installs a vulnerable version. Pins are raised by the bot and never lowered;
+# delete a line only when the package is no longer used anywhere.

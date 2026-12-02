@@ -99,6 +99,24 @@ def test_disputed_cves_and_end_of_life_python(tmp_path):
     assert nvd.python_eol(Component("pip", "3.10", "pypa", "pip")) is None
 
 
+def test_fixed_version_from_nvd_ranges():
+    c = cve(
+        "C",
+        [
+            m(versionStartIncluding="3.11.0", versionEndExcluding="3.11.20"),
+            m(versionStartIncluding="3.12.0", versionEndExcluding="3.12.17"),
+        ],
+    )["cve"]
+    assert nvd.fixed_version(c, PY) == "3.12.17"  # PY is 3.12.3: the 3.12 branch fix
+    assert nvd.fixed_version(cve("C", [m(versionEndIncluding="3.12.9")])["cve"], PY) is None
+    assert nvd.fixed_version(cve("C", [m()])["cve"], PY) is None  # all versions, no fix
+    assert nvd.fixed_version(cve("C", [m(versionEndExcluding="3.0")])["cve"], PY) is None
+    both = cve("C", [m(versionEndExcluding="3.12.5"), m(versionEndExcluding="3.12.8")])["cve"]
+    assert nvd.fixed_version(both, PY) == "3.12.8"
+    mixed = cve("C", [m(versionEndExcluding="3.12.5"), m()])["cve"]
+    assert nvd.fixed_version(mixed, PY) is None
+
+
 def test_affects_prerelease_pin():
     rc = Component("python", "3.12.0rc1", "python", "python")
     assert affects(cve("C", [m("cpe:2.3:a:python:python:3.12.0:rc1:*")])["cve"], rc)

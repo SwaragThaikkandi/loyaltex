@@ -22,13 +22,13 @@ converting.
 
 <!-- These read from pypi.org and go live with the first release (v0.1.0). -->
 [![Upload to PyPI](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/release.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/release.yml)
-[![PyPI](https://img.shields.io/pypi/v/loyaltex)](https://pypi.org/project/loyaltex/)
-[![Python versions](https://img.shields.io/pypi/pyversions/loyaltex.svg?logo=python&logoColor=FFE873)](https://pypi.org/project/loyaltex/)
-[![Format](https://img.shields.io/pypi/format/loyaltex)](https://pypi.org/project/loyaltex/)
-[![Status](https://img.shields.io/pypi/status/loyaltex)](https://pypi.org/project/loyaltex/)
-[![Implementation](https://img.shields.io/pypi/implementation/loyaltex)](https://pypi.org/project/loyaltex/)
-[![Wheel](https://img.shields.io/pypi/wheel/loyaltex)](https://pypi.org/project/loyaltex/)
-[![Downloads](https://img.shields.io/pepy/dt/loyaltex)](https://pepy.tech/project/loyaltex)
+[![PyPI](https://img.shields.io/pypi/v/loyaltex?cacheSeconds=3600)](https://pypi.org/project/loyaltex/)
+[![Python versions](https://img.shields.io/pypi/pyversions/loyaltex.svg?logo=python&logoColor=FFE873&cacheSeconds=3600)](https://pypi.org/project/loyaltex/)
+[![Format](https://img.shields.io/pypi/format/loyaltex?cacheSeconds=3600)](https://pypi.org/project/loyaltex/)
+[![Status](https://img.shields.io/pypi/status/loyaltex?cacheSeconds=3600)](https://pypi.org/project/loyaltex/)
+[![Implementation](https://img.shields.io/pypi/implementation/loyaltex?cacheSeconds=3600)](https://pypi.org/project/loyaltex/)
+[![Wheel](https://img.shields.io/pypi/wheel/loyaltex?cacheSeconds=3600)](https://pypi.org/project/loyaltex/)
+[![Downloads](https://img.shields.io/pepy/dt/loyaltex?cacheSeconds=3600)](https://pepy.tech/project/loyaltex)
 
 ### Security
 
@@ -214,6 +214,12 @@ The [NVD audit workflow](.github/workflows/nvd-audit.yml) runs the same check **
 day** for every supported Python version. It keeps one GitHub issue (label `nvd-audit`)
 up to date with the findings, closes it automatically when everything is clean, and turns
 the badge above red on critical findings, so users are warned on the project page too.
+A **remediation bot** then acts on the findings: for every vulnerable package with a fixed
+release it pins that release in `constraints/security.txt` (which every workflow installs
+with), records the minimum safe Python patch release per branch, and opens or updates a
+single pull request listing each CVE, its severity, the fixed version and the action
+taken. CI runs on that pull request, and it is closed automatically once `main` contains
+everything. Findings without a fixed release are listed as waiting on upstream.
 Closing the issue yourself marks its findings as acknowledged: it stays closed until a
 vulnerability appears that it did not already list, and is then reopened with a comment
 naming the new CVEs.
@@ -228,7 +234,8 @@ release, so maintenance is automated:
 | [CI](.github/workflows/ci.yml) | every push / PR | ruff, ruff-format, **mypy --strict**, Bandit; tests on Linux and Windows × Python 3.11-3.14 and on macOS with 3.11 and 3.14 (end-of-life Pythons are dropped); example paper must convert with zero warnings; wheel must install with **zero dependencies** |
 | [Retry runner shortages](.github/workflows/ci-retry.yml) | when CI fails | re-runs jobs that GitHub cancelled for lack of a (macOS) runner, never real failures, at most twice |
 | [Codecov](codecov.yml) | every CI run | branch coverage ≥ 90 % for the project *and* for every patch, per-component reports |
-| [NVD audit](.github/workflows/nvd-audit.yml) | daily | known CVEs in the runtime (NIST NVD), tracked in an auto-managed issue |
+| [NVD audit](.github/workflows/nvd-audit.yml) | daily | known CVEs in the runtime and the development tools (NIST NVD), tracked in an auto-managed issue |
+| [NVD remediation bot](.github/workflows/nvd-audit.yml) | daily, after the audit | opens or updates one pull request that pins the first fixed release of every vulnerable package in [`constraints/security.txt`](constraints/security.txt) (enforced in all workflows as `PIP_CONSTRAINT`), records minimum safe Python patch releases in [`SECURITY-ADVISORIES.md`](SECURITY-ADVISORIES.md), and runs CI on the result |
 | [CodeQL](.github/workflows/codeql.yml) | push / PR / weekly | static security analysis |
 | [Bandit](.github/workflows/bandit.yml), [DevSkim](.github/workflows/devskim.yml), [OSSAR](.github/workflows/ossar.yml) | push / PR / weekly | Python security lint, insecure-pattern scan and Microsoft's open-source analyzers, all reported to the Security tab |
 | [Documentation](.github/workflows/docs.yml) | push / PR | API reference built with pdoc (any warning fails) and published to [GitHub Pages](https://swaragthaikkandi.github.io/loyaltex/) |
