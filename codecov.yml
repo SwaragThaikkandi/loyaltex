@@ -1,0 +1,44 @@
+codecov:
+  require_ci_to_pass: true
+  notify:
+    wait_for_ci: true
+
+coverage:
+  precision: 2
+  round: down
+  range: "85...100"
+  status:
+    project:
+      default:
+        target: 90%       # same floor as `fail_under` in pyproject.toml
+        threshold: 0.5%
+    patch:
+      default:
+        target: 90%       # new code must be tested too
+
+comment:
+  layout: "header, diff, flags, components, files"
+  require_changes: false
+
+component_management:
+  individual_components:
+    - component_id: latex_reader
+      name: LaTeX reader
+      paths: ["src/loyaltex/latex/**"]
+    - component_id: math_engine
+      name: Math (OMML) engine
+      paths: ["src/loyaltex/math/**"]
+    - component_id: bibliography
+      name: Bibliography & citations
+      paths: ["src/loyaltex/bib/**"]
+    - component_id: docx_writer
+      name: DOCX writer
+      paths: ["src/loyaltex/docx/**"]
+    - component_id: security
+      name: NVD audit
+      paths: ["src/loyaltex/security/**"]
+
+ignore:
+  - "tests/**"
+  - "examples/**"
+  - ".github/**"

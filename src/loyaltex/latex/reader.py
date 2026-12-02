@@ -1,0 +1,2680 @@
+"""LaTeX -> document model.
+
+The reader walks the token stream once.  Commands are dispatched through a
+table of handlers; user macros (``\\newcommand``, ``\\def``,
+``\\DeclareMathOperator``, ``\\newenvironment``) are expanded on the fly by
+pushing their replacement text back onto the stream.
+
+Numbering (sections, equations, floats, theorems, list items) is computed while
+reading so that every ``\\label`` can be resolved to the number LaTeX would
+print.  The DOCX writer turns those labels into Word bookmarks and fields.
+"""
+
+from __future__ import annotations
+
+import datetime as _dt
+import os
+import re
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from ..model import (
+    PLAIN,
+    TOC,
+    Abstract,
+    Anchor,
+    BibItem,
+    Bibliography,
+    Block,
+    Caption,
+    Cite,
+    CodeBlock,
+    Document,
+    Figure,
+    Footnote,
+    Heading,
+    Image,
+    Inline,
+    LabelInfo,
+    LineBreak,
+    Link,
+    ListBlock,
+    ListItem,
+    Math,
+    MathBlock,
+    MathRow,
+    Meta,
+    PageBreak,
+    Paragraph,
+    Ref,
+    Style,
+    Table,
+    TableCell,
+    TableRow,
+    Text,
+    Theorem,
+    TitleBlock,
+)
+from .plain import to_plain
+from .textsym import ACCENTS, SI_UNITS, SIZE_COMMANDS, TEXT_SYMBOLS, accent, ligatures
+from .tokens import (
+    BRACKET,
+    CS,
+    LB,
+    MATH,
+    PAR,
+    RB,
+    SPECIAL,
+    TEXT,
+    WS,
+    Tok,
+    TokenStream,
+    detokenize,
+    split_top_level,
+    tokenize,
+)
+
+MAX_EXPANSIONS = 200_000
+MAX_INPUT_DEPTH = 16
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+@dataclass(slots=True)
+class Macro:
+    nargs: int
+    default: list[Tok] | None
+    body: list[Tok | int]
+
+
+@dataclass(slots=True)
+class EnvMacro:
+    nargs: int
+    default: list[Tok] | None
+    begin: list[Tok | int]
+    end: list[Tok]
+
+
+@dataclass(slots=True)
+class TheoremDef:
+    display: str
+    counter: str | None  # None -> unnumbered
+    style: str = "plain"
+
+
+@dataclass(slots=True)
+class _Target:
+    kind: str
+    number: str
+    holder: list[str]
+    title: str = ""
+    display: str = ""
+
+
+@dataclass(slots=True)
+class _FloatCtx:
+    kind: str  # Figure | Table
+    caption: Caption | None = None
+    caption_pos: int = 0
+    sub_count: int = 0
+
+
+@dataclass(slots=True)
+class _GS:
+    """Per-group state: the current character style."""
+
+    style: Style
+
+
+@dataclass(slots=True)
+class _Pending:
+    title: list[Tok] | None = None
+    authors: list[list[Tok]] = field(default_factory=list)
+    affiliations: list[list[Tok]] = field(default_factory=list)
+    date: list[Tok] | None = None
+
+
+class BookmarkNamer:
+    """Generate Word-legal, unique bookmark names (<= 40 chars, ``[A-Za-z0-9_]``)."""
+
+    _BAD = re.compile(r"[^A-Za-z0-9_]")
+
+    def __init__(self) -> None:
+        self.used: set[str] = set()
+
+    def make(self, prefix: str, label: str) -> str:
+        base = (prefix + self._BAD.sub("_", label))[:40]
+        name = base
+        i = 2
+        while name in self.used:
+            suffix = f"_{i}"
+            name = base[: 40 - len(suffix)] + suffix
+            i += 1
+        self.used.add(name)
+        return name
+
+
+class Builder:
+    """Accumulates blocks and the paragraph currently being written."""
+
+    __slots__ = ("align", "blocks", "cont", "heading_before", "inl", "noindent", "para_style")
+
+    def __init__(self, para_style: str | None = None, align: str | None = None) -> None:
+        self.blocks: list[Block] = []
+        self.inl: list[Inline] = []
+        self.para_style = para_style
+        self.align = align
+        self.heading_before = False
+        self.cont = False
+        self.noindent = False
+
+    def add(self, node: Inline) -> None:
+        inl = self.inl
+        if type(node) is Text and inl:
+            last = inl[-1]
+            if type(last) is Text and last.style == node.style:
+                last.text += node.text
+                return
+        inl.append(node)
+
+    def text(self, s: str, style: Style) -> None:
+        if s:
+            self.add(Text(s, style))
+
+    def space(self, style: Style) -> None:
+        inl = self.inl
+        if not inl:
+            return
+        last = inl[-1]
+        if type(last) is Text and last.text.endswith((" ", "\u00a0", "\n")):
+            return
+        self.add(Text(" ", style))
+
+    def has_content(self) -> bool:
+        return any(type(node) is not Text or node.text.strip() for node in self.inl)
+
+    def par(self) -> None:
+        if not self.has_content():
+            self.inl = []
+            return
+        inl = self.inl
+        while inl and isinstance(inl[-1], Text) and not inl[-1].text.strip():
+            inl.pop()
+        last, head = (inl[-1], inl[0]) if inl else (None, None)
+        if isinstance(last, Text):
+            last.text = last.text.rstrip(" ")
+        if isinstance(head, Text):
+            head.text = head.text.lstrip(" ")
+        first = self.heading_before or self.cont or self.noindent
+        self.blocks.append(Paragraph(inl, self.para_style, self.align, first))
+        self.inl = []
+        self.heading_before = False
+        self.cont = False
+        self.noindent = False
+
+    def par_break(self) -> None:
+        """A blank line in the source."""
+        had = self.has_content()
+        self.par()
+        if not had:
+            self.cont = False
+
+    def block(self, b: Block) -> None:
+        self.par()
+        self.blocks.append(b)
+
+
+_SECTION_LEVELS_ARTICLE = {
+    "part": 0,
+    "section": 1,
+    "subsection": 2,
+    "subsubsection": 3,
+    "paragraph": 4,
+    "subparagraph": 5,
+}
+_SECTION_LEVELS_BOOK = {
+    "part": 0,
+    "chapter": 1,
+    "section": 2,
+    "subsection": 3,
+    "subsubsection": 4,
+    "paragraph": 5,
+    "subparagraph": 6,
+}
+_CHAPTER_CLASSES = frozenset({"book", "report", "memoir", "scrbook", "scrreprt", "thesis"})
+
+_MATH_ENVS = frozenset(
+    "equation equation* displaymath math align align* alignat alignat* flalign flalign* "
+    "gather gather* multline multline* eqnarray eqnarray* xalignat xxalignat dmath dmath*".split()
+)
+_LIST_ENVS = frozenset(
+    {
+        "itemize",
+        "enumerate",
+        "description",
+        "compactitem",
+        "compactenum",
+        "inparaenum",
+        "asparaenum",
+        "tablenotes",
+    }
+)
+_FLOAT_ENVS = frozenset(
+    {
+        "figure",
+        "figure*",
+        "table",
+        "table*",
+        "wrapfigure",
+        "wraptable",
+        "sidewaysfigure",
+        "sidewaystable",
+        "SCfigure",
+        "subfigure",
+        "subtable",
+        "algorithm",
+        "algorithm*",
+        "longtable_wrapper",
+    }
+)
+_TABULAR_ENVS = frozenset(
+    {
+        "tabular",
+        "tabular*",
+        "tabularx",
+        "tabulary",
+        "longtable",
+        "longtable*",
+        "array",
+        "supertabular",
+        "xtabular",
+        "tblr",
+    }
+)
+_VERB_ENVS = "verbatim|verbatim\\*|Verbatim|BVerbatim|lstlisting|minted|alltt|code|algorithmic"
+_PASS_ENVS = frozenset(
+    "document minipage multicols multicols* small footnotesize scriptsize large Large "
+    "landscape adjustbox spacing singlespace doublespace onehalfspace frame mdframed "
+    "tcolorbox savenotes threeparttable sloppypar frontmatter titlepage NoHyper "
+    "otherlanguage otherlanguage* selectlanguage linenumbers center* fullwidth "
+    "widetext ruledtabular figure-wrapper samepage normalsize".split()
+)
+_ENUM_FORMATS = {
+    "arabic": "decimal",
+    "alph": "lowerLetter",
+    "Alph": "upperLetter",
+    "roman": "lowerRoman",
+    "Roman": "upperRoman",
+}
+_AUTOREF = {
+    "section": "Section",
+    "equation": "Equation",
+    "figure": "Figure",
+    "table": "Table",
+    "item": "item",
+    "footnote": "footnote",
+    "theorem": "Theorem",
+    "chapter": "Chapter",
+    "appendix": "Appendix",
+    "other": "",
+}
+_CREF = {
+    "section": ("section", "Section"),
+    "chapter": ("chapter", "Chapter"),
+    "appendix": ("appendix", "Appendix"),
+    "equation": ("eq.", "Equation"),
+    "figure": ("fig.", "Figure"),
+    "table": ("table", "Table"),
+    "item": ("item", "Item"),
+    "footnote": ("footnote", "Footnote"),
+    "other": ("", ""),
+}
+
+
+# ---------------------------------------------------------------------------
+# Raw-text protection (verbatim, \verb, \url) before tokenizing
+# ---------------------------------------------------------------------------
+
+_VERB_ENV_RE = re.compile(r"\\begin\{(" + _VERB_ENVS + r")\}(.*?)\\end\{\1\}", re.S)
+_COMMENT_ENV_RE = re.compile(r"\\begin\{comment\}.*?\\end\{comment\}", re.S)
+_IFFALSE_RE = re.compile(r"\\iffalse\b.*?\\fi\b", re.S)
+_VERB_RE = re.compile(
+    r"\\(?:verb|lstinline|mintinline\{[^}]*\})\*?(?:\[[^\]]*\])?([^A-Za-z\s{])(.*?)\1"
+)
+_VERB_BRACE_RE = re.compile(r"\\(?:lstinline|mintinline\{[^}]*\})(?:\[[^\]]*\])?\{([^{}]*)\}")
+_URL_RE = re.compile(r"\\(url|nolinkurl|href)\s*\{((?:[^{}\\]|\\.)*)\}")
+_URL_UNESC = re.compile(r"\\([%#&_~$])")
+_OPT_PREFIX = re.compile(r"^\s*(\[[^\]]*\])?\s*(\{[^}]*\})?\n?", re.S)
+
+
+def _protect(source: str, store: list[str]) -> str:
+    def keep(text: str) -> str:
+        store.append(text)
+        return str(len(store) - 1)
+
+    source = _COMMENT_ENV_RE.sub("", source)
+    source = _IFFALSE_RE.sub("", source)
+
+    def verb_env(m: re.Match[str]) -> str:
+        env, body = m.group(1), m.group(2)
+        lang = ""
+        if env in ("lstlisting", "minted"):
+            pm = _OPT_PREFIX.match(body)
+            if pm:
+                opt = pm.group(1) or ""
+                arg = pm.group(2) or ""
+                lm = re.search(r"language\s*=\s*([\w+#-]+)", opt)
+                if lm:
+                    lang = lm.group(1)
+                if env == "minted" and arg:
+                    lang = arg.strip("{}")
+                body = body[pm.end() :]
+        else:
+            body = body[1:] if body.startswith("\n") else body
+        body = body.rstrip("\n ")
+        return f"\\lxverbatim{{{keep(body)}}}{{{keep(lang)}}}"
+
+    source = _VERB_ENV_RE.sub(verb_env, source)
+    source = _VERB_RE.sub(lambda m: f"\\lxverb{{{keep(m.group(2))}}}", source)
+    source = _VERB_BRACE_RE.sub(lambda m: f"\\lxverb{{{keep(m.group(1))}}}", source)
+
+    def url(m: re.Match[str]) -> str:
+        raw = _URL_UNESC.sub(r"\1", m.group(2)).strip()
+        return f"\\lx{m.group(1)}{{{keep(raw)}}}"
+
+    return _URL_RE.sub(url, source)
+
+
+# ---------------------------------------------------------------------------
+# The reader
+# ---------------------------------------------------------------------------
+
+Handler = Callable[["LatexReader", str, TokenStream, Builder, _GS], None]
+_H: dict[str, Handler] = {}
+_ENV: dict[str, Callable[[LatexReader, str, TokenStream, Builder, _GS], None]] = {}
+
+
+def _h(*names: str) -> Callable[[Handler], Handler]:
+    def deco(fn: Handler) -> Handler:
+        for n in names:
+            _H[n] = fn
+        return fn
+
+    return deco
+
+
+def _env(*names: str) -> Callable[[Handler], Handler]:
+    def deco(fn: Handler) -> Handler:
+        for n in names:
+            _ENV[n] = fn
+        return fn
+
+    return deco
+
+
+class LatexReader:
+    """Read a LaTeX document into a :class:`~loyaltex.model.Document`."""
+
+    def __init__(
+        self,
+        source: str,
+        base_dir: str | os.PathLike[str] = ".",
+        *,
+        allow_outside: bool = False,
+        today: _dt.date | None = None,
+    ) -> None:
+        self.source = source
+        self.base_dir = Path(base_dir).resolve()
+        self.allow_outside = allow_outside
+        self.today = today or _dt.date.today()
+        self.raw: list[str] = []
+        self.macros: dict[str, Macro] = {}
+        self.envdefs: dict[str, EnvMacro] = {}
+        self.theorems: dict[str, TheoremDef] = {}
+        self.theorem_style = "plain"
+        self.counters: dict[str, int] = {}
+        self.reset_on_l1: set[str] = set()
+        self.sec = [0] * 9
+        self.secnumdepth = 3
+        self.appendix = False
+        self.labels: dict[str, LabelInfo] = {}
+        self.bm = BookmarkNamer()
+        self.target: _Target | None = None
+        self.floats: list[_FloatCtx] = []
+        self.list_depth = 0
+        self.enum_depth = 0
+        self.meta = Meta()
+        self.pending = _Pending()
+        self.bib_files: list[str] = []
+        self.bib_style: str | None = None
+        self.cite_order: list[str] = []
+        self._cited: set[str] = set()
+        self.nocite_all = False
+        self.natbib_numbers: bool | None = None
+        self.biblatex_style: str | None = None
+        self.eq_within = False
+        self.float_within = False
+        self.paper: str | None = None
+        self.twocolumn = False
+        self.graphics_paths: list[str] = []
+        self.warnings: list[str] = []
+        self._warned: set[str] = set()
+        self.in_preamble = False
+        self.expansions = 0
+        self.input_depth = 0
+        self.levels = _SECTION_LEVELS_ARTICLE
+        self.done = False
+
+    # -- diagnostics --------------------------------------------------------
+    def warn(self, msg: str) -> None:
+        if msg not in self._warned:
+            self._warned.add(msg)
+            self.warnings.append(msg)
+
+    # -- entry point ----------------------------------------------------------
+    def read(self) -> Document:
+        src = _protect(self.source, self.raw)
+        self.in_preamble = "\\begin{document}" in src
+        ts = TokenStream(tokenize(src))
+        b = Builder()
+        self.process(ts, b, PLAIN)
+        b.par()
+        if self.bib_files and not any(isinstance(x, Bibliography) for x in _walk_blocks(b.blocks)):
+            b.blocks.append(Bibliography(self._bib_title()))
+        self.meta.plain_title = _plain_inlines(self.meta.title) or to_plain(
+            _strip_thanks(detokenize(self.pending.title or []))
+        )
+        self.meta.plain_authors = "; ".join(_plain_inlines(a) for a in self.meta.authors) or (
+            "; ".join(to_plain(_strip_thanks(detokenize(a))) for a in self.pending.authors)
+        )
+        return Document(
+            blocks=b.blocks,
+            meta=self.meta,
+            labels=self.labels,
+            bib_files=self.bib_files,
+            bib_style=self.bib_style,
+            cite_order=self.cite_order,
+            nocite_all=self.nocite_all,
+            natbib_numbers=self.natbib_numbers,
+            biblatex_style=self.biblatex_style,
+            eq_within_section=self.eq_within,
+            float_within_section=self.float_within,
+            paper=self.paper,
+            twocolumn=self.twocolumn,
+            base_dir=str(self.base_dir),
+            graphics_paths=self.graphics_paths,
+            allow_outside=self.allow_outside,
+            warnings=self.warnings,
+        )
+
+    def _bib_title(self) -> str:
+        return "Bibliography" if self.meta.documentclass in _CHAPTER_CLASSES else "References"
+
+    # -- main loop --------------------------------------------------------------
+    def process(self, ts: TokenStream, b: Builder, style: Style) -> None:
+        st = _GS(style)
+        while not self.done:
+            t = ts.next()
+            if t is None:
+                return
+            k = t.kind
+            if k == TEXT:
+                if not self.in_preamble:
+                    b.text(ligatures(t.text), st.style)
+            elif k == WS:
+                if not self.in_preamble:
+                    b.space(st.style)
+            elif k == CS:
+                self.command(t.text, ts, b, st)
+            elif k == LB:
+                self.process(TokenStream(ts.read_group_body()), b, st.style)
+            elif k == PAR:
+                if not self.in_preamble:
+                    b.par_break()
+            elif k == MATH:
+                if not self.in_preamble:
+                    self.math_shift(t.text, ts, b)
+            elif k == SPECIAL:
+                if t.text == "~" and not self.in_preamble:
+                    b.text("\u00a0", st.style)
+            elif k == BRACKET and not self.in_preamble:
+                b.text(t.text, st.style)
+
+    def command(self, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+        m = self.macros.get(name)
+        if m is not None:
+            self.expand(m, ts)
+            return
+        h = _H.get(name)
+        if h is not None:
+            h(self, name, ts, b, st)
+            return
+        if self.in_preamble:
+            self._skip_args(ts)
+            return
+        if name in TEXT_SYMBOLS:
+            sym = TEXT_SYMBOLS[name]
+            if sym == "\t":
+                b.space(st.style)
+            else:
+                b.text(sym, st.style)
+            return
+        if name in ACCENTS:
+            b.text(accent(name, to_plain(detokenize(ts.read_arg()))), st.style)
+            return
+        if name in SIZE_COMMANDS:
+            st.style = st.style.but(size=SIZE_COMMANDS[name] if name != "normalsize" else None)
+            return
+        self.unknown(name, ts, b, st)
+
+    def unknown(self, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+        self.warn(f"unknown command \\{name} (its text, if any, was kept)")
+        ts.read_optarg()
+        nxt = ts.peek()
+        if nxt is not None and nxt.kind == LB:
+            self.process(TokenStream(ts.read_arg()), b, st.style)
+
+    @staticmethod
+    def _skip_args(ts: TokenStream) -> None:
+        ts.read_star()
+        while True:
+            ts.skip_ws()
+            nxt = ts.peek()
+            if nxt is None:
+                return
+            if nxt.kind == LB:
+                ts.read_arg()
+            elif nxt.kind == BRACKET and nxt.text == "[":
+                ts.read_optarg()
+            else:
+                return
+
+    # -- macro expansion ----------------------------------------------------------
+    def expand(self, m: Macro, ts: TokenStream) -> None:
+        self.expansions += 1
+        if self.expansions > MAX_EXPANSIONS:
+            self.warn("macro expansion limit reached (recursive \\newcommand?)")
+            self.done = True
+            return
+        args: list[list[Tok]] = []
+        if m.default is not None:
+            opt = ts.read_optarg()
+            args.append(opt if opt is not None else m.default)
+        while len(args) < m.nargs:
+            args.append(ts.read_arg())
+        ts.push(_substitute(m.body, args))
+
+    def expand_tokens(self, toks: list[Tok]) -> list[Tok]:
+        """Expand user macros in *toks* (used for math, which bypasses ``process``)."""
+        if not self.macros:
+            return toks
+        if not any(t.kind == CS and t.text in self.macros for t in toks):
+            return toks
+        ts = TokenStream(toks)
+        out: list[Tok] = []
+        while True:
+            t = ts.next()
+            if t is None:
+                return out
+            if t.kind == CS:
+                m = self.macros.get(t.text)
+                if m is not None:
+                    self.expand(m, ts)
+                    if self.done:
+                        return out
+                    continue
+            out.append(t)
+
+    # -- inline helpers -------------------------------------------------------------
+    def inlines(self, toks: list[Tok], style: Style = PLAIN) -> list[Inline]:
+        sub = Builder()
+        self.process(TokenStream(toks), sub, style)
+        sub.par()
+        out: list[Inline] = []
+        for blk in sub.blocks:
+            if isinstance(blk, Paragraph):
+                if out:
+                    out.append(Text(" ", style))
+                out.extend(blk.inlines)
+        return out
+
+    def blocks(
+        self,
+        toks: list[Tok],
+        para_style: str | None = None,
+        align: str | None = None,
+        style: Style = PLAIN,
+    ) -> list[Block]:
+        sub = Builder(para_style, align)
+        self.process(TokenStream(toks), sub, style)
+        sub.par()
+        return sub.blocks
+
+    # -- counters & labels ------------------------------------------------------------
+    def step(self, counter: str) -> int:
+        n = self.counters.get(counter, 0) + 1
+        self.counters[counter] = n
+        return n
+
+    def l1_prefix(self) -> str:
+        n = self.sec[1]
+        if self.appendix and n:
+            return _letter(n)
+        return str(n)
+
+    def fmt_counter(self, counter: str, within: bool) -> str:
+        n = self.step(counter)
+        return f"{self.l1_prefix()}.{n}" if within else str(n)
+
+    def label(self, key: str, b: Builder | None) -> None:
+        key = key.strip()
+        if not key:
+            return
+        if key in self.labels:
+            self.warn(f"label '{key}' multiply defined")
+        bm = self.bm.make("ref_", key)
+        t = self.target
+        if t is None:
+            info = LabelInfo("other", "", bm)
+            if b is not None:
+                b.add(Anchor([bm]))
+        else:
+            t.holder.append(bm)
+            info = LabelInfo(t.kind, t.number, bm, t.title, t.display)
+        self.labels[key] = info
+
+    def cite_keys(self, raw: str) -> list[str]:
+        keys = [k.strip() for k in raw.split(",") if k.strip()]
+        for k in keys:
+            if k == "*":
+                self.nocite_all = True
+            elif k not in self._cited:
+                self._cited.add(k)
+                self.cite_order.append(k)
+        return [k for k in keys if k != "*"]
+
+    # -- file access ----------------------------------------------------------------------
+    def resolve_path(self, name: str, exts: tuple[str, ...]) -> Path | None:
+        """Find a local file relative to the document, refusing to escape its folder."""
+        candidates = [name] + [name + e for e in exts if not name.endswith(e)]
+        for cand in candidates:
+            p = (self.base_dir / cand).resolve()
+            if not self.allow_outside and not _is_within(p, self.base_dir):
+                self.warn(
+                    f"refused to read '{name}': outside the document folder "
+                    "(use --allow-outside-files to permit)"
+                )
+                return None
+            if p.is_file():
+                return p
+        return None
+
+    # -- math ---------------------------------------------------------------------------
+    def collect_math(self, ts: TokenStream, kind: str, text: str) -> str:
+        toks: list[Tok] = []
+        depth = 0
+        while True:
+            t = ts.next()
+            if t is None:
+                break
+            if depth == 0 and t.kind == kind and t.text == text:
+                break
+            if depth == 0 and kind == MATH and text == "$" and t.kind == MATH:  # "$x$$y$"
+                ts.push1(Tok(MATH, "$"))
+                break
+            if t.kind == LB:
+                depth += 1
+            elif t.kind == RB:
+                depth -= 1
+            elif t.kind == CS and t.text in self.macros:
+                self.expand(self.macros[t.text], ts)
+                continue
+            toks.append(t)
+        return detokenize(toks).strip()
+
+    def math_shift(self, delim: str, ts: TokenStream, b: Builder) -> None:
+        if delim == "$$":
+            latex = self.collect_math(ts, MATH, "$$")
+            self.display(b, MathBlock([MathRow([latex])]))
+        else:
+            b.add(Math(self.collect_math(ts, MATH, "$")))
+
+    @staticmethod
+    def display(b: Builder, blk: Block) -> None:
+        b.block(blk)
+        b.cont = True
+
+    # -- floats ---------------------------------------------------------------------------
+    def make_caption(self, kind: str, toks: list[Tok], numbered: bool) -> Caption:
+        within = self.float_within
+        if numbered:
+            number = self.fmt_counter(kind.lower(), within)
+        else:
+            number = ""
+        cap = Caption(kind, number, [])
+        if numbered:
+            self.target = _Target(kind.lower(), number, cap.bookmarks, display=kind)
+        cap.inlines = self.inlines(toks)
+        return cap
+
+
+def _walk_blocks(blocks: list[Block]) -> list[Block]:
+    out: list[Block] = []
+    for blk in blocks:
+        out.append(blk)
+        if isinstance(blk, (Abstract, Figure)):
+            out.extend(_walk_blocks(blk.blocks))
+    return out
+
+
+def _plain_inlines(inl: list[Inline]) -> str:
+    return "".join(
+        x.text if isinstance(x, Text) else " " if isinstance(x, LineBreak) else "" for x in inl
+    ).strip()
+
+
+_THANKS_RE = re.compile(r"\\(?:thanks|footnote|inst|IEEEauthorrefmark)\{(?:[^{}]|\{[^{}]*\})*\}")
+
+
+def _strip_thanks(s: str) -> str:
+    return _THANKS_RE.sub("", s)
+
+
+def _letter(n: int) -> str:
+    s = ""
+    while n > 0:
+        n, r = divmod(n - 1, 26)
+        s = chr(65 + r) + s
+    return s
+
+
+def _is_within(p: Path, base: Path) -> bool:
+    try:
+        p.relative_to(base)
+    except ValueError:
+        return False
+    return True
+
+
+def _substitute(body: list[Tok | int], args: list[list[Tok]]) -> list[Tok]:
+    out: list[Tok] = []
+    for x in body:
+        if isinstance(x, int):
+            if 0 <= x < len(args):
+                out.extend(args[x])
+        else:
+            out.append(x)
+    return out
+
+
+def _compile_body(toks: list[Tok]) -> list[Tok | int]:
+    """Turn ``#1``.. into integer placeholders."""
+    out: list[Tok | int] = []
+    i = 0
+    n = len(toks)
+    while i < n:
+        t = toks[i]
+        if t.kind == SPECIAL and t.text == "#" and i + 1 < n:
+            nxt = toks[i + 1]
+            if nxt.kind == TEXT and nxt.text[:1].isdigit():
+                out.append(int(nxt.text[0]) - 1)
+                if len(nxt.text) > 1:
+                    out.append(Tok(TEXT, nxt.text[1:]))
+                i += 2
+                continue
+            if nxt.kind == SPECIAL and nxt.text == "#":
+                out.append(Tok(SPECIAL, "#"))
+                i += 2
+                continue
+        out.append(t)
+        i += 1
+    return out
+
+
+def _cs_name(toks: list[Tok]) -> str:
+    for t in toks:
+        if t.kind == CS:
+            return t.text
+        if t.kind == TEXT:
+            return t.text.lstrip("\\")
+    return ""
+
+
+def _parse_int(toks: list[Tok] | None, default: int = 0) -> int:
+    if not toks:
+        return default
+    s = detokenize(toks).strip()
+    try:
+        return int(s)
+    except ValueError:
+        return default
+
+
+# ---------------------------------------------------------------------------
+# Command handlers
+# ---------------------------------------------------------------------------
+
+
+@_h("begin")
+def _begin(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    env = detokenize(ts.read_arg()).strip()
+    if env == "document":
+        r.in_preamble = False
+        body = ts.read_env_body(env)
+        r.process(TokenStream(body), b, st.style)
+        r.done = True
+        return
+    em = r.envdefs.get(env)
+    if em is not None:
+        args: list[list[Tok]] = []
+        if em.default is not None:
+            opt = ts.read_optarg()
+            args.append(opt if opt is not None else em.default)
+        while len(args) < em.nargs:
+            args.append(ts.read_arg())
+        body = ts.read_env_body(env)
+        toks = [*_substitute(em.begin, args), *body, *em.end]
+        r.process(TokenStream(toks), b, st.style)
+        return
+    if env in r.theorems:
+        _theorem(r, env, ts, b, st)
+        return
+    handler = _ENV.get(env)
+    if handler is not None:
+        handler(r, env, ts, b, st)
+        return
+    body = ts.read_env_body(env)
+    if env not in _PASS_ENVS and not r.in_preamble:
+        r.warn(f"unknown environment '{env}' (its contents were kept)")
+    r.process(TokenStream(body), b, st.style)
+
+
+@_h("end")
+def _end(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    env = detokenize(ts.read_arg()).strip()
+    if env == "document":
+        r.done = True
+
+
+@_h("documentclass")
+def _documentclass(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    opts = ts.read_optarg()
+    cls = detokenize(ts.read_arg()).strip()
+    options = [o.strip() for o in detokenize(opts or []).split(",") if o.strip()]
+    r.meta.documentclass = cls
+    r.meta.class_options = options
+    if cls in _CHAPTER_CLASSES:
+        r.levels = _SECTION_LEVELS_BOOK
+        r.eq_within = True
+        r.float_within = True
+    for o in options:
+        if o in ("a4paper", "letterpaper", "a5paper", "legalpaper", "b5paper"):
+            r.paper = o.replace("paper", "")
+        elif o == "twocolumn":
+            r.twocolumn = True
+
+
+@_h("usepackage", "RequirePackage")
+def _usepackage(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    opts = detokenize(ts.read_optarg() or [])
+    pkgs = [p.strip() for p in detokenize(ts.read_arg()).split(",")]
+    ts.read_optarg()  # date
+    for p in pkgs:
+        if p == "natbib":
+            r.natbib_numbers = "numbers" in opts
+        elif p == "biblatex":
+            m = re.search(r"(?:^|,)\s*(?:style|citestyle|bibstyle)\s*=\s*([\w-]+)", opts)
+            r.biblatex_style = m.group(1) if m else "numeric"
+        elif p == "geometry":
+            if "a4paper" in opts:
+                r.paper = "a4"
+            elif "letterpaper" in opts:
+                r.paper = "letter"
+        elif p == "chngcntr":
+            pass
+
+
+@_h("graphicspath")
+def _graphicspath(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    raw = detokenize(ts.read_arg())
+    r.graphics_paths.extend(re.findall(r"\{([^{}]*)\}", raw) or [raw])
+
+
+@_h("title")
+def _title(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    ts.read_optarg()
+    r.pending.title = ts.read_arg()
+
+
+@_h("author")
+def _author(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    ts.read_optarg()
+    toks = ts.read_arg()
+    for part in split_top_level(toks, CS, "and"):
+        if any(t.kind not in (WS, PAR) for t in part):
+            r.pending.authors.append(part)
+
+
+@_h("affiliation", "affil", "address", "institute", "institution", "email")
+def _affil(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    ts.read_optarg()
+    r.pending.affiliations.append(ts.read_arg())
+
+
+@_h("date")
+def _date(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    r.pending.date = ts.read_arg()
+
+
+@_h("maketitle")
+def _maketitle(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    p = r.pending
+    title = r.inlines(p.title or [])
+    main_authors = [r.inlines(a) for a in p.authors]
+    italic = PLAIN.but(italic=True)
+    authors = main_authors + [r.inlines(a, italic) for a in p.affiliations]
+    if p.date is None:
+        d = r.today
+        date: list[Inline] | None = [Text(f"{d:%B} {d.day}, {d.year}")]
+    else:
+        date = r.inlines(p.date) or None
+    r.meta.title = title
+    r.meta.authors = main_authors
+    r.meta.date = date
+    b.block(TitleBlock(title, authors, date))
+    b.heading_before = True
+
+
+@_h("today")
+def _today(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    d = r.today
+    b.text(f"{d:%B} {d.day}, {d.year}", st.style)
+
+
+@_h("thanks")
+def _thanks(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    b.add(Footnote(r.blocks(ts.read_arg(), "FootnoteText")))
+
+
+@_h("footnote", "footnotetext")
+def _footnote(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    ts.read_optarg()
+    saved = r.target
+    r.target = None
+    fn = Footnote(r.blocks(ts.read_arg(), "FootnoteText"))
+    r.target = saved
+    b.add(fn)
+
+
+@_h("footnotemark")
+def _footnotemark(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    ts.read_optarg()
+
+
+@_h("keywords", "IEEEkeywords", "kwd")
+def _keywords(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    toks = ts.read_arg()
+    r.meta.keywords = to_plain(detokenize(toks))
+    inl: list[Inline] = [Text("Keywords: ", PLAIN.but(bold=True)), *r.inlines(toks)]
+    b.block(Paragraph(inl, "Keywords", None, True))
+
+
+# -- sectioning ---------------------------------------------------------------------
+
+
+@_h("part", "chapter", "section", "subsection", "subsubsection", "paragraph", "subparagraph")
+def _section(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    star = ts.read_star()
+    ts.read_optarg()
+    title_toks = ts.read_arg()
+    level = r.levels.get(name, 1)
+    if name == "part":
+        n = r.step("part")
+        inl: list[Inline] = [Text(f"Part {_roman(n)} ")]
+        inl += r.inlines(title_toks)
+        b.block(Heading(1, inl, numbered=False))
+        b.heading_before = True
+        return
+    numbered = not star and level <= r.secnumdepth
+    number = ""
+    if numbered:
+        r.sec[level] += 1
+        for lv in range(level + 1, len(r.sec)):
+            r.sec[lv] = 0
+        parts = []
+        for lv in range(1, level + 1):
+            n = r.sec[lv]
+            parts.append(_letter(n) if (lv == 1 and r.appendix) else str(n))
+        number = ".".join(parts)
+        if level == 1:
+            for c in r.reset_on_l1:
+                r.counters[c] = 0
+            if r.eq_within:
+                r.counters["equation"] = 0
+            if r.float_within:
+                r.counters["figure"] = 0
+                r.counters["table"] = 0
+    h = Heading(level, [], numbered, r.appendix, number)
+    display = (
+        "Appendix"
+        if (r.appendix and level == 1)
+        else ("Chapter" if name == "chapter" else "Section")
+    )
+    kind = (
+        "appendix" if r.appendix and level == 1 else "chapter" if name == "chapter" else "section"
+    )
+    r.target = _Target(kind, number, h.bookmarks, to_plain(detokenize(title_toks)), display)
+    h.inlines = r.inlines(title_toks)
+    b.block(h)
+    b.heading_before = True
+
+
+def _roman(n: int) -> str:
+    vals = [
+        (1000, "M"),
+        (900, "CM"),
+        (500, "D"),
+        (400, "CD"),
+        (100, "C"),
+        (90, "XC"),
+        (50, "L"),
+        (40, "XL"),
+        (10, "X"),
+        (9, "IX"),
+        (5, "V"),
+        (4, "IV"),
+        (1, "I"),
+    ]
+    out = ""
+    for v, s in vals:
+        while n >= v:
+            out += s
+            n -= v
+    return out
+
+
+@_h("appendix")
+def _appendix(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    r.appendix = True
+    r.sec[1] = 0
+
+
+@_h("setcounter")
+def _setcounter(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    cname = detokenize(ts.read_arg()).strip()
+    value = _parse_int(ts.read_arg())
+    if cname == "secnumdepth":
+        offset = 1 if r.levels is _SECTION_LEVELS_BOOK else 0
+        r.secnumdepth = value + offset
+    elif cname in r.levels and r.levels[cname] >= 1:
+        r.sec[r.levels[cname]] = value
+    elif cname in ("equation", "figure", "table"):
+        r.counters[cname] = value
+
+
+@_h("numberwithin", "counterwithin")
+def _numberwithin(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    ts.read_optarg()
+    what = detokenize(ts.read_arg()).strip()
+    ts.read_arg()
+    if what == "equation":
+        r.eq_within = True
+    elif what in ("figure", "table"):
+        r.float_within = True
+    else:
+        r.reset_on_l1.add(what)
+
+
+@_h("counterwithout")
+def _counterwithout(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    what = detokenize(ts.read_arg()).strip()
+    ts.read_arg()
+    if what == "equation":
+        r.eq_within = False
+    elif what in ("figure", "table"):
+        r.float_within = False
+
+
+# -- definitions -------------------------------------------------------------------------
+
+
+@_h(
+    "newcommand",
+    "renewcommand",
+    "providecommand",
+    "DeclareRobustCommand",
+    "newcommand*",
+    "renewcommand*",
+)
+def _newcommand(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    ts.read_star()
+    cname = _cs_name(ts.read_arg())
+    nargs = _parse_int(ts.read_optarg())
+    default = ts.read_optarg()
+    body = ts.read_arg()
+    if name == "providecommand" and (cname in r.macros or cname in _H):
+        return
+    r.macros[cname] = Macro(nargs, default, _compile_body(body))
+
+
+@_h(
+    "NewDocumentCommand", "RenewDocumentCommand", "ProvideDocumentCommand", "DeclareDocumentCommand"
+)
+def _newdocumentcommand(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    cname = _cs_name(ts.read_arg())
+    spec = detokenize(ts.read_arg())
+    body = ts.read_arg()
+    spec = re.sub(r"\{[^{}]*\}", "", spec)
+    nargs = sum(1 for c in spec if c in "mvRr")
+    r.macros[cname] = Macro(nargs, None, _compile_body(body))
+    if any(c in spec for c in "oOsdD"):
+        r.warn(f"\\{cname}: optional xparse arguments are not supported")
+
+
+@_h("def", "gdef", "edef", "xdef")
+def _def(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    t = ts.next()
+    if t is None or t.kind != CS:
+        return
+    nargs = 0
+    while True:
+        nxt = ts.peek()
+        if nxt is None or nxt.kind == LB:
+            break
+        ts.next()
+        if nxt.kind == SPECIAL and nxt.text == "#":
+            nargs += 1
+    r.macros[t.text] = Macro(nargs, None, _compile_body(ts.read_arg()))
+
+
+@_h("let")
+def _let(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    t = ts.next()
+    ts.skip_ws()
+    nxt = ts.next()
+    if nxt is not None and nxt.kind == TEXT and nxt.text == "=":
+        ts.skip_ws()
+        nxt = ts.next()
+    if t is None or t.kind != CS or nxt is None:
+        return
+    if nxt.kind == CS and nxt.text in r.macros:
+        r.macros[t.text] = r.macros[nxt.text]
+    else:
+        r.macros[t.text] = Macro(0, None, [nxt])
+
+
+@_h("DeclareMathOperator")
+def _mathop(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    star = ts.read_star()
+    cname = _cs_name(ts.read_arg())
+    body = ts.read_arg()
+    opname = "operatorname*" if star else "operatorname"
+    r.macros[cname] = Macro(0, None, [Tok(CS, opname), Tok(LB, "{"), *body, Tok(RB, "}")])
+
+
+@_h("newenvironment", "renewenvironment")
+def _newenvironment(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    ts.read_star()
+    env = detokenize(ts.read_arg()).strip()
+    nargs = _parse_int(ts.read_optarg())
+    default = ts.read_optarg()
+    begin = ts.read_arg()
+    end = ts.read_arg()
+    r.envdefs[env] = EnvMacro(nargs, default, _compile_body(begin), end)
+
+
+@_h("newtheorem")
+def _newtheorem(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    star = ts.read_star()
+    env = detokenize(ts.read_arg()).strip()
+    shared = ts.read_optarg()
+    display = to_plain(detokenize(ts.read_arg()))
+    within = ts.read_optarg()
+    if star:
+        counter = None
+    elif shared is not None:
+        counter = detokenize(shared).strip()
+    else:
+        counter = env
+    if within is not None and counter:
+        r.reset_on_l1.add(counter)
+        r.counters.setdefault("__within__" + counter, 1)
+    r.theorems[env] = TheoremDef(display, counter, r.theorem_style)
+
+
+@_h("theoremstyle")
+def _theoremstyle(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    r.theorem_style = detokenize(ts.read_arg()).strip()
+
+
+@_h(
+    "makeatletter",
+    "makeatother",
+    "relax",
+    "protect",
+    "phantomsection",
+    "nobreak",
+    "centering_noop",
+    "noindent_noop",
+    "selectfont",
+    "sloppy",
+    "fussy",
+    "frenchspacing",
+    "nonfrenchspacing",
+    "onecolumn",
+    "twocolumn_noop",
+    "raggedbottom",
+    "flushbottom",
+    "normalcolor",
+    "ignorespaces",
+    "unskip",
+    "null",
+    "strut",
+    "leavevmode",
+    "clearfloat",
+    "FloatBarrier",
+    "balance",
+    "IEEEpeerreviewmaketitle",
+    "IEEEoverridecommandlockouts",
+    "tightlist",
+    "boldmath",
+    "unboldmath",
+    "printindex",
+    "makeindex",
+    "frontmatter",
+    "mainmatter",
+    "backmatter",
+    "listfiles",
+    "doublespacing",
+    "onehalfspacing",
+    "singlespacing",
+    "nocopyright",
+    "acmConference",
+    "linenumbers",
+    "nolinenumbers",
+    "hline",
+    "toprule",
+    "midrule",
+    "bottomrule",
+    "endfirsthead",
+    "endhead",
+    "endfoot",
+    "endlastfoot",
+    "item_noop",
+    "fi",
+    "else",
+    "newpage_noop",
+    "par_noop",
+    "indent",
+)
+def _noop(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    return
+
+
+@_h(
+    "pagestyle",
+    "thispagestyle",
+    "pagenumbering",
+    "hypersetup",
+    "geometry",
+    "setlength_1",
+    "newcounter",
+    "stepcounter",
+    "refstepcounter",
+    "markboth_1",
+    "markright",
+    "bibliographystyle_noop",
+    "captionsetup",
+    "setlist",
+    "lstset",
+    "pgfplotsset",
+    "tikzset",
+    "usetikzlibrary",
+    "usepgfplotslibrary",
+    "sisetup",
+    "ExecuteOptions",
+    "ProcessOptions",
+    "PassOptionsToPackage",
+    "includeonly",
+    "newlength",
+    "settowidth_1",
+    "hyphenation",
+    "urlstyle",
+    "linespread",
+    "fontsize_1",
+    "definecolor_1",
+    "setmainfont",
+    "setsansfont",
+    "setmonofont",
+    "babelprovide",
+    "newacronym_1",
+    "graphicspath_noop",
+    "theoremheaderfont",
+    "allowdisplaybreaks",
+    "vspace",
+    "vspace*",
+    "addvspace",
+    "enlargethispage",
+    "nocite_noop",
+    "label_noop",
+    "special",
+    "input_noop",
+    "ProvidesPackage",
+    "NeedsTeXFormat",
+    "ProvidesFile",
+    "AtBeginDocument",
+    "AtEndDocument",
+    "tableofcontents_noop",
+    "bibliographystyle_x",
+    "DeclareGraphicsExtensions",
+    "newsavebox",
+    "crefname",
+    "Crefname",
+    "creflabelformat",
+    "newfloat",
+    "restylefloat",
+    "floatname",
+    "floatstyle",
+    "renewbibmacro",
+    "DeclareFieldFormat",
+    "DefineBibliographyStrings",
+    "AtEveryBibitem",
+    "journal",
+    "orcid",
+    "corref",
+    "cortext",
+    "fntext",
+    "acmYear",
+    "acmDOI",
+    "copyrightyear",
+    "setcopyright",
+    "acmJournal",
+    "acmVolume",
+    "acmNumber",
+    "acmArticle",
+    "acmMonth",
+    "ccsdesc",
+    "settopmatter",
+    "shorttitle",
+    "shortauthors",
+    "runningtitle",
+    "runningauthor",
+    "titlerunning",
+    "authorrunning",
+    "received",
+    "accepted",
+    "subjclass",
+    "MSC",
+    "PACS",
+    "dedicatory",
+    "pacs",
+    "preprint",
+    "arxiv",
+)
+def _skip1(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    ts.read_star()
+    ts.read_optarg()
+    ts.read_arg()
+
+
+@_h(
+    "setlength",
+    "addtolength",
+    "settowidth",
+    "settoheight",
+    "markboth",
+    "newcolumntype",
+    "definecolor",
+    "setcounter_2",
+    "addtocounter",
+    "fontsize",
+    "SetKwInput",
+    "renewcaptionname",
+    "captionsetup_2",
+    "setlistdepth_2",
+    "newacronym",
+    "newglossaryentry",
+    "setbeamertemplate",
+)
+def _skip2(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    ts.read_star()
+    ts.read_optarg()
+    ts.read_arg()
+    ts.read_optarg()
+    ts.read_arg()
+    if name in ("definecolor", "newacronym"):
+        ts.read_arg()
+
+
+@_h("addcontentsline")
+def _skip3(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    ts.read_arg()
+    ts.read_arg()
+    ts.read_arg()
+
+
+@_h("input", "include", "subfile", "import", "subimport", "includefrom")
+def _input(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    if name in ("import", "subimport", "includefrom"):
+        d = detokenize(ts.read_arg()).strip()
+        f = detokenize(ts.read_arg()).strip()
+        target = os.path.join(d, f)
+    else:
+        target = detokenize(ts.read_arg()).strip()
+    if not target:
+        return
+    if r.input_depth >= MAX_INPUT_DEPTH:
+        r.warn("\\input nesting too deep; stopped")
+        return
+    path = r.resolve_path(target, (".tex",))
+    if path is None:
+        r.warn(f"could not find input file '{target}'")
+        return
+    text = path.read_text(encoding="utf-8", errors="replace")
+    sub = _protect(text, r.raw)
+    toks = tokenize(sub)
+    r.input_depth += 1
+    if name == "include":
+        b.block(PageBreak())
+    ts.push([*toks, Tok(CS, "lxinputend")])
+
+
+@_h("lxinputend")
+def _inputend(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    r.input_depth = max(0, r.input_depth - 1)
+
+
+# -- text styling ------------------------------------------------------------------------
+
+_STYLE_CMDS: dict[str, dict[str, object]] = {
+    "textbf": {"bold": True},
+    "textit": {"italic": True},
+    "textsl": {"italic": True},
+    "underline": {"underline": True},
+    "uline": {"underline": True},
+    "ul": {"underline": True},
+    "sout": {"strike": True},
+    "st": {"strike": True},
+    "xout": {"strike": True},
+    "texttt": {"mono": True},
+    "textsc": {"smallcaps": True},
+    "textsf": {"sans": True},
+    "textrm": {"sans": False, "mono": False},
+    "textup": {"italic": False},
+    "textmd": {"bold": False},
+    "textnormal": {
+        "bold": False,
+        "italic": False,
+        "mono": False,
+        "sans": False,
+        "smallcaps": False,
+    },
+    "textsuperscript": {"vert": "superscript"},
+    "textsubscript": {"vert": "subscript"},
+    "emph_dummy": {},
+}
+_DECL_CMDS: dict[str, dict[str, object]] = {
+    "bfseries": {"bold": True},
+    "bf": {"bold": True},
+    "itshape": {"italic": True},
+    "it": {"italic": True},
+    "slshape": {"italic": True},
+    "sl": {"italic": True},
+    "ttfamily": {"mono": True},
+    "tt": {"mono": True},
+    "scshape": {"smallcaps": True},
+    "sc": {"smallcaps": True},
+    "sffamily": {"sans": True},
+    "sf": {"sans": True},
+    "rmfamily": {"sans": False, "mono": False},
+    "rm": {"sans": False, "mono": False},
+    "upshape": {"italic": False},
+    "mdseries": {"bold": False},
+    "normalfont": {
+        "bold": False,
+        "italic": False,
+        "mono": False,
+        "sans": False,
+        "smallcaps": False,
+    },
+}
+
+
+@_h(*[k for k in _STYLE_CMDS if k != "emph_dummy"])
+def _textstyle(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    r.process(TokenStream(ts.read_arg()), b, st.style.but(**_STYLE_CMDS[name]))
+
+
+@_h("emph")
+def _emph(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    r.process(TokenStream(ts.read_arg()), b, st.style.but(italic=not st.style.italic))
+
+
+@_h("em")
+def _em(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    st.style = st.style.but(italic=not st.style.italic)
+
+
+@_h(*_DECL_CMDS)
+def _decl(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    st.style = st.style.but(**_DECL_CMDS[name])
+
+
+_COLORS = {
+    "red": "C00000",
+    "blue": "0070C0",
+    "green": "00A050",
+    "black": "000000",
+    "white": "FFFFFF",
+    "gray": "808080",
+    "grey": "808080",
+    "cyan": "00B0F0",
+    "magenta": "C000C0",
+    "yellow": "C0A000",
+    "orange": "E07000",
+    "purple": "7030A0",
+    "brown": "8B4513",
+    "violet": "7F00FF",
+    "teal": "008080",
+    "olive": "808000",
+    "darkgray": "404040",
+    "lightgray": "C0C0C0",
+    "pink": "FF66B2",
+    "lime": "70C000",
+}
+
+
+def _color_value(model: str, spec: str) -> str | None:
+    spec = spec.strip()
+    if model == "HTML" and re.fullmatch(r"[0-9A-Fa-f]{6}", spec):
+        return spec.upper()
+    if model == "rgb":
+        try:
+            vals = [float(x) for x in spec.split(",")]
+            return "".join(f"{round(v * 255):02X}" for v in vals[:3])
+        except ValueError:
+            return None
+    base = spec.split("!")[0]
+    return _COLORS.get(base)
+
+
+@_h("textcolor")
+def _textcolor(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    model = detokenize(ts.read_optarg() or []).strip()
+    col = _color_value(model, detokenize(ts.read_arg()))
+    r.process(TokenStream(ts.read_arg()), b, st.style.but(color=col) if col else st.style)
+
+
+@_h("color")
+def _color(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    model = detokenize(ts.read_optarg() or []).strip()
+    col = _color_value(model, detokenize(ts.read_arg()))
+    if col and not r.in_preamble:
+        st.style = st.style.but(color=col)
+
+
+@_h(
+    "mbox",
+    "hbox",
+    "text",
+    "makebox",
+    "fbox",
+    "framebox",
+    "colorbox",
+    "fcolorbox",
+    "parbox",
+    "raisebox",
+    "scalebox",
+    "resizebox",
+    "rotatebox",
+    "foreignlanguage",
+    "textnormal_box",
+    "hyperlink",
+    "hypertarget",
+    "texorpdfstring",
+    "ensuretext",
+    "NoCaseChange",
+    "acs",
+    "mbox_",
+    "smash",
+    "underaccent",
+    "ding_",
+    "adjustbox",
+    "IEEEauthorblockN",
+    "IEEEauthorblockA",
+    "IEEEPARstart",
+    "textls",
+    "lowercase",
+    "uppercase",
+    "MakeUppercase",
+    "MakeLowercase",
+    "MakeTextUppercase",
+    "phantom",
+    "hphantom",
+    "vphantom",
+    "noindent_box",
+)
+def _box(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    pre_args = {
+        "colorbox": 1,
+        "fcolorbox": 2,
+        "parbox": 1,
+        "raisebox": 1,
+        "scalebox": 1,
+        "resizebox": 2,
+        "rotatebox": 1,
+        "foreignlanguage": 1,
+        "hyperlink": 1,
+        "hypertarget": 1,
+        "adjustbox": 1,
+    }.get(name, 0)
+    while True:
+        if ts.read_optarg() is None:
+            break
+    for _ in range(pre_args):
+        ts.read_arg()
+        while ts.read_optarg() is not None:
+            pass
+    if name == "texorpdfstring":
+        toks = ts.read_arg()
+        ts.read_arg()
+    elif name == "IEEEPARstart":
+        toks = ts.read_arg() + ts.read_arg()
+    else:
+        toks = ts.read_arg()
+    if name in ("phantom", "hphantom", "vphantom"):
+        return
+    style = st.style
+    if name in ("MakeUppercase", "uppercase", "MakeTextUppercase"):
+        b.text(to_plain(detokenize(toks)).upper(), style)
+        return
+    if name in ("MakeLowercase", "lowercase"):
+        b.text(to_plain(detokenize(toks)).lower(), style)
+        return
+    r.process(TokenStream(toks), b, style)
+
+
+@_h("centering", "raggedright", "raggedleft", "Centering", "RaggedRight", "RaggedLeft")
+def _align(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    b.par()
+    b.align = {"centering": "center", "raggedright": "left", "raggedleft": "right"}[name.lower()]
+
+
+@_h("noindent")
+def _noindent(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    if not b.has_content():
+        b.noindent = True
+
+
+@_h("par")
+def _par(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    b.par()
+
+
+@_h("\\", "newline", "linebreak", "tabularnewline", "cr")
+def _newline(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    ts.read_star()
+    ts.read_optarg()
+    if b.has_content():
+        b.add(LineBreak())
+
+
+@_h("newpage", "clearpage", "pagebreak", "cleardoublepage", "newpage*")
+def _newpage(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    ts.read_optarg()
+    b.block(PageBreak())
+
+
+@_h(
+    "hspace",
+    "hspace*",
+    "hskip",
+    "quad",
+    "qquad",
+    "enskip",
+    "hfill",
+    "hfil",
+    "dotfill",
+    "hrulefill",
+    "smallskip",
+    "medskip",
+    "bigskip",
+    "vskip",
+    "vfill",
+    "kern",
+)
+def _hspace(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    if name in ("hspace", "hspace*", "vskip", "hskip", "kern"):
+        ts.read_star()
+        if name in ("vskip", "hskip", "kern"):
+            # TeX dimension without braces: consume one text token
+            nxt = ts.peek()
+            if nxt is not None and nxt.kind == TEXT:
+                ts.next()
+            else:
+                ts.read_arg()
+        else:
+            ts.read_arg()
+    if name in ("smallskip", "medskip", "bigskip", "vskip", "vfill"):
+        b.par()
+        return
+    b.text(
+        "\u2003"
+        if name in ("quad", "hfill", "hfil")
+        else "\u2003\u2003"
+        if name == "qquad"
+        else " ",
+        st.style,
+    )
+
+
+@_h("lxverb")
+def _lxverb(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    idx = _parse_int(ts.read_arg(), -1)
+    b.text(r.raw[idx] if 0 <= idx < len(r.raw) else "", st.style.but(mono=True))
+
+
+@_h("lxverbatim")
+def _lxverbatim(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    idx = _parse_int(ts.read_arg(), -1)
+    lang_idx = _parse_int(ts.read_arg(), -1)
+    text = r.raw[idx] if 0 <= idx < len(r.raw) else ""
+    lang = r.raw[lang_idx] if 0 <= lang_idx < len(r.raw) else ""
+    b.block(CodeBlock(text, lang))
+    b.cont = True
+
+
+@_h("lxurl", "lxnolinkurl")
+def _lxurl(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    idx = _parse_int(ts.read_arg(), -1)
+    url = r.raw[idx] if 0 <= idx < len(r.raw) else ""
+    if name == "lxnolinkurl":
+        b.text(url, st.style.but(mono=True))
+    else:
+        b.add(Link(url, [Text(url, st.style)]))
+
+
+@_h("lxhref")
+def _lxhref(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    idx = _parse_int(ts.read_arg(), -1)
+    url = r.raw[idx] if 0 <= idx < len(r.raw) else ""
+    text = r.inlines(ts.read_arg(), st.style)
+    b.add(Link(url, text or [Text(url, st.style)]))
+
+
+@_h("ensuremath")
+def _ensuremath(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    b.add(Math(detokenize(r.expand_tokens(ts.read_arg()))))
+
+
+@_h("(")
+def _inline_math(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    b.add(Math(r.collect_math(ts, CS, ")")))
+
+
+@_h("[")
+def _display_math(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    r.display(b, MathBlock([MathRow([r.collect_math(ts, CS, "]")])]))
+
+
+@_h("SI", "qty", "si", "unit", "num", "ang", "SIrange", "numrange")
+def _siunitx(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    ts.read_optarg()
+    a = ts.read_arg()
+    num_text = _si_number(detokenize(a)) if name not in ("si", "unit") else ""
+    if name in ("SIrange", "numrange"):
+        b2 = ts.read_arg()
+        num_text = f"{_si_number(detokenize(a))}–{_si_number(detokenize(b2))}"
+    unit = ""
+    if name in ("SI", "qty", "SIrange"):
+        unit = _si_unit(detokenize(ts.read_arg()))
+    elif name in ("si", "unit"):
+        unit = _si_unit(detokenize(a))
+    elif name == "ang":
+        unit = "°"
+    if num_text and unit:
+        sep = "" if unit in ("°", "%") else "\u00a0"
+        b.text(num_text + sep + unit, st.style)
+    else:
+        b.text(num_text or unit, st.style)
+
+
+def _si_number(s: str) -> str:
+    s = s.strip().replace("\\pm", "±").replace("+-", "±").replace(" ", "")
+    m = re.fullmatch(r"([-+]?[\d.,]+)[eE]([-+]?\d+)", s)
+    if m:
+        sup = str.maketrans("-+0123456789", "⁻⁺⁰¹²³⁴⁵⁶⁷⁸⁹")
+        exp = m.group(2).lstrip("+").translate(sup)
+        return f"{m.group(1)}\u2009×\u200910{exp}"
+    return s.replace("-", "−")
+
+
+def _si_unit(s: str) -> str:
+    parts: list[str] = []
+    prefix = ""
+    per = False
+    for tok in re.findall(r"\\[A-Za-z]+|[^\\\s]+", s):
+        if tok.startswith("\\"):
+            name = tok[1:]
+            val = SI_UNITS.get(name, name)
+            if name == "per":
+                per = True
+                continue
+            if name in (
+                "kilo",
+                "mega",
+                "giga",
+                "tera",
+                "milli",
+                "micro",
+                "nano",
+                "pico",
+                "femto",
+                "centi",
+                "deci",
+            ):
+                prefix += val
+                continue
+            if name in ("squared", "cubed"):
+                if parts:
+                    parts[-1] += val
+                continue
+            unit = prefix + val
+            prefix = ""
+            parts.append(("/" if per else "") + unit)
+            per = False
+        else:
+            parts.append(tok.replace(".", "\u00b7").replace("^", ""))
+    out = ""
+    for p in parts:
+        if out and not p.startswith("/"):
+            out += "\u2009"
+        out += p
+    return out
+
+
+# -- references, citations, links ----------------------------------------------------------
+
+
+@_h("label")
+def _label(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    r.label(detokenize(ts.read_arg()), b)
+
+
+@_h(
+    "ref",
+    "eqref",
+    "pageref",
+    "autoref",
+    "cref",
+    "Cref",
+    "nameref",
+    "vref",
+    "Vref",
+    "cpageref",
+    "autopageref",
+    "labelcref",
+    "subref",
+    "ref*",
+    "autoref*",
+)
+def _ref(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    ts.read_star()
+    keys = [k.strip() for k in detokenize(ts.read_arg()).split(",") if k.strip()]
+    kind = {
+        "vref": "ref",
+        "Vref": "ref",
+        "cpageref": "pageref",
+        "autopageref": "pageref",
+        "labelcref": "ref",
+        "subref": "ref",
+    }.get(name, name)
+    for i, key in enumerate(keys):
+        if i:
+            b.text(" and " if i == len(keys) - 1 else ", ", st.style)
+        b.add(Ref(key, kind, st.style))
+
+
+@_h(
+    "cite",
+    "citep",
+    "citet",
+    "citealt",
+    "citealp",
+    "citeauthor",
+    "citeyear",
+    "citeyearpar",
+    "Citet",
+    "Citep",
+    "Citealt",
+    "Citealp",
+    "Citeauthor",
+    "parencite",
+    "Parencite",
+    "textcite",
+    "Textcite",
+    "autocite",
+    "Autocite",
+    "footcite",
+    "footfullcite",
+    "citenum",
+    "fullcite",
+    "smartcite",
+    "supercite",
+    "cite*",
+    "citep*",
+    "citet*",
+    "nocite",
+    "citeurl",
+    "citetitle",
+    "citeA",
+    "citeNP",
+    "shortcite",
+)
+def _cite(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    star = ts.read_star()
+    o1 = ts.read_optarg()
+    o2 = ts.read_optarg()
+    keys = r.cite_keys(detokenize(ts.read_arg()))
+    if name == "nocite":
+        return
+    if o2 is not None:
+        pre, post = to_plain(detokenize(o1 or [])), to_plain(detokenize(o2))
+    else:
+        pre, post = "", to_plain(detokenize(o1 or []))
+    base = name.lower().rstrip("*")
+    mode = {
+        "cite": "cite",
+        "citep": "p",
+        "citet": "t",
+        "citealt": "t_noparen",
+        "citealp": "p_noparen",
+        "citeauthor": "author",
+        "citeyear": "year",
+        "citeyearpar": "yearpar",
+        "parencite": "p",
+        "textcite": "t",
+        "autocite": "p",
+        "citenum": "num",
+        "fullcite": "full",
+        "smartcite": "p",
+        "supercite": "p",
+        "footcite": "p",
+        "footfullcite": "full",
+        "citeurl": "p",
+        "citetitle": "title",
+        "citea": "author",
+        "citenp": "p_noparen",
+        "shortcite": "cite",
+    }.get(base, "cite")
+    del star
+    cite = Cite(keys, mode, pre, post, st.style)
+    if base in ("footcite", "footfullcite"):
+        b.add(Footnote([Paragraph([cite], "FootnoteText")]))
+    else:
+        b.add(cite)
+
+
+@_h("bibliography")
+def _bibliography(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    for f in detokenize(ts.read_arg()).split(","):
+        f = f.strip()
+        if f:
+            r.bib_files.append(f if f.endswith(".bib") else f + ".bib")
+    if not r.in_preamble:
+        b.block(Bibliography(r._bib_title()))
+
+
+@_h("addbibresource", "addglobalbib", "bibdata")
+def _addbibresource(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    ts.read_optarg()
+    f = detokenize(ts.read_arg()).strip()
+    if f:
+        r.bib_files.append(f)
+
+
+@_h("printbibliography", "printbib")
+def _printbibliography(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    opt = detokenize(ts.read_optarg() or [])
+    m = re.search(r"title\s*=\s*\{?([^},]*)\}?", opt)
+    b.block(Bibliography(to_plain(m.group(1)) if m else r._bib_title()))
+
+
+@_h("bibliographystyle")
+def _bibliographystyle(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    r.bib_style = detokenize(ts.read_arg()).strip()
+
+
+@_h("tableofcontents", "listoffigures", "listoftables")
+def _toc(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    kind = {"tableofcontents": "contents", "listoffigures": "figures", "listoftables": "tables"}[
+        name
+    ]
+    b.block(TOC(kind))
+
+
+@_h("caption", "captionof", "caption*", "subcaption")
+def _caption(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    star = ts.read_star() or name == "caption*"
+    kind_override = None
+    if name == "captionof":
+        kind_override = (
+            "Table" if detokenize(ts.read_arg()).strip().startswith("table") else "Figure"
+        )
+    ts.read_optarg()
+    toks = ts.read_arg()
+    fctx = r.floats[-1] if r.floats else None
+    if fctx is not None and fctx.kind in ("Subfigure", "Subtable"):
+        fctx.sub_count += 1
+        letter = chr(96 + fctx.sub_count) if fctx.sub_count <= 26 else str(fctx.sub_count)
+        cap = Caption("Sub", letter, [])
+        r.target = _Target(
+            "figure" if fctx.kind == "Subfigure" else "table",
+            letter,
+            cap.bookmarks,
+            display="Figure",
+        )
+        cap.inlines = r.inlines(toks)
+        fctx.caption = cap
+        fctx.caption_pos = len(b.blocks) + (1 if b.has_content() else 0)
+        return
+    if fctx is not None and kind_override is None:
+        cap = r.make_caption(fctx.kind, toks, not star)
+        fctx.caption = cap
+        fctx.caption_pos = len(b.blocks) + (1 if b.has_content() else 0)
+        return
+    cap = r.make_caption(kind_override or "Figure", toks, not star)
+    b.block(Figure([], cap, False))
+
+
+@_h("includegraphics", "includesvg", "includepdf")
+def _includegraphics(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    ts.read_star()
+    opt = detokenize(ts.read_optarg() or [])
+    path = detokenize(ts.read_arg()).strip()
+    options: dict[str, str] = {}
+    for part in re.split(r",(?![^{]*\})", opt):
+        k, _, v = part.partition("=")
+        if k.strip():
+            options[k.strip()] = v.strip().strip("{}")
+    b.add(Image(path, options, os.path.basename(path)))
+
+
+@_h("item")
+def _stray_item(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    lab = ts.read_optarg()
+    b.par()
+    if lab:
+        b.add(Text(to_plain(detokenize(lab)) + " ", st.style.but(bold=True)))
+
+
+@_h("and", "AND")
+def _and(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    b.text(", ", st.style)
+
+
+@_h("bibitem")
+def _stray_bibitem(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    ts.read_optarg()
+    ts.read_arg()
+    b.par()
+
+
+# ---------------------------------------------------------------------------
+# Environment handlers
+# ---------------------------------------------------------------------------
+
+
+@_env("abstract")
+def _env_abstract(r: LatexReader, env: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    b.block(Abstract(r.blocks(ts.read_env_body(env), "Abstract")))
+    b.heading_before = True
+
+
+@_env("keywords", "IEEEkeywords", "keyword")
+def _env_keywords(r: LatexReader, env: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    body = ts.read_env_body(env)
+    r.meta.keywords = to_plain(detokenize(body))
+    inl: list[Inline] = [Text("Keywords: ", PLAIN.but(bold=True)), *r.inlines(body)]
+    b.block(Paragraph(inl, "Keywords", None, True))
+
+
+@_env("quote", "quotation", "verse", "displayquote", "epigraph")
+def _env_quote(r: LatexReader, env: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    for blk in r.blocks(ts.read_env_body(env), "Quote", style=st.style):
+        b.block(blk)
+    b.cont = True
+
+
+@_env("center", "flushleft", "flushright", "centering")
+def _env_center(r: LatexReader, env: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    align = {"center": "center", "centering": "center", "flushleft": "left", "flushright": "right"}[
+        env
+    ]
+    for blk in r.blocks(ts.read_env_body(env), b.para_style, align, st.style):
+        b.block(blk)
+
+
+@_env("acknowledgments", "acknowledgements", "acks", "ack")
+def _env_acks(r: LatexReader, env: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    b.block(Heading(1, [Text("Acknowledgments")], numbered=False))
+    for blk in r.blocks(ts.read_env_body(env)):
+        b.block(blk)
+
+
+@_env("appendices", "subappendices")
+def _env_appendices(r: LatexReader, env: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    r.appendix = True
+    r.sec[1] = 0
+    r.process(TokenStream(ts.read_env_body(env)), b, st.style)
+
+
+@_env(*_MATH_ENVS)
+def _env_math(r: LatexReader, env: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    base = env.rstrip("*")
+    if base in ("alignat", "xalignat", "xxalignat"):
+        ts.read_arg()
+    body = r.expand_tokens(ts.read_env_body(env))
+    numbered = not env.endswith("*") and base not in ("displaymath", "math")
+    if base == "math":
+        b.add(Math(detokenize(body).strip()))
+        return
+    kind = {
+        "align": "align",
+        "alignat": "align",
+        "flalign": "align",
+        "eqnarray": "eqnarray",
+        "xalignat": "align",
+        "xxalignat": "align",
+        "gather": "gather",
+        "multline": "multline",
+    }.get(base, "single")
+    if kind == "single":
+        raw_rows = [body]
+    else:
+        raw_rows = split_top_level(body, CS, "\\")
+    rows: list[MathRow] = []
+    pending_text: list[tuple[int, list[Tok]]] = []
+    for idx, row_toks in enumerate(raw_rows):
+        row_toks = _strip_row_opt(row_toks)
+        labels: list[str] = []
+        tag: str | None = None
+        nonumber = False
+        kept: list[Tok] = []
+        rs = TokenStream(row_toks)
+        while True:
+            t = rs.next()
+            if t is None:
+                break
+            if t.kind == CS and t.text == "label":
+                labels.append(detokenize(rs.read_arg()).strip())
+                continue
+            if t.kind == CS and t.text == "tag":
+                rs.read_star()
+                tag = to_plain(detokenize(rs.read_arg()))
+                continue
+            if t.kind == CS and t.text in ("nonumber", "notag"):
+                nonumber = True
+                continue
+            if t.kind == CS and t.text in ("intertext", "shortintertext"):
+                pending_text.append((len(rows), rs.read_arg()))
+                continue
+            kept.append(t)
+        if not any(t.kind not in (WS, PAR) for t in kept) and labels == [] and tag is None:
+            if idx == len(raw_rows) - 1 and rows:
+                continue
+            if kind != "single":
+                continue
+        if kind in ("align", "eqnarray"):
+            cells = [detokenize(c).strip() for c in split_top_level(kept, SPECIAL, "&")]
+        else:
+            cells = [detokenize(kept).strip()]
+        row = MathRow(cells)
+        is_numbered = (numbered and not nonumber) or tag is not None
+        if kind == "multline" and idx != len(raw_rows) - 1:
+            is_numbered = tag is not None
+        if is_numbered:
+            if tag is not None:
+                row.number = tag
+                row.custom = True
+            else:
+                row.number = r.fmt_counter("equation", r.eq_within)
+        for lab in labels:
+            if row.number is not None:
+                r.target = _Target("equation", row.number, row.bookmarks, display="Equation")
+            r.label(lab, None)
+        rows.append(row)
+    if kind == "multline" and numbered and rows and all(rw.number is None for rw in rows):
+        rows[-1].number = r.fmt_counter("equation", r.eq_within)
+    if not pending_text:
+        r.display(b, MathBlock(rows, kind))
+        return
+    start = 0
+    for pos, toks in pending_text:
+        if rows[start:pos]:
+            b.block(MathBlock(rows[start:pos], kind))
+        b.block(Paragraph(r.inlines(toks), None, None, True))
+        start = pos
+    if rows[start:]:
+        b.block(MathBlock(rows[start:], kind))
+    b.cont = True
+
+
+def _strip_row_opt(toks: list[Tok]) -> list[Tok]:
+    """Drop a ``[2pt]``/``*`` that followed the preceding ``\\\\``."""
+    i = 0
+    n = len(toks)
+    while i < n and toks[i].kind in (WS, PAR):
+        i += 1
+    if i < n and toks[i].kind == TEXT and toks[i].text == "*":
+        i += 1
+    if i < n and toks[i].kind == BRACKET and toks[i].text == "[":
+        j = i
+        while j < n and not (toks[j].kind == BRACKET and toks[j].text == "]"):
+            j += 1
+        return toks[j + 1 :]
+    return toks[i:] if i else toks
+
+
+def _parse_enum_label(opt: str) -> tuple[str, str, str] | None:
+    """enumitem ``label=(\\alph*)`` or enumerate-package ``[(a)]`` -> (prefix, fmt, suffix)."""
+    m = re.search(r"label\s*=\s*\{?(.*?)\}?\s*(?:,|$)", opt)
+    spec = m.group(1) if m else opt
+    m2 = re.search(r"\\(arabic|alph|Alph|roman|Roman)\*", spec)
+    if m2:
+        return (
+            spec[: m2.start()].strip("{}"),
+            _ENUM_FORMATS[m2.group(1)],
+            spec[m2.end() :].strip("{}"),
+        )
+    if not m:
+        m3 = re.fullmatch(r"(\W*)(1|a|A|i|I)(\W*)", opt.strip())
+        if m3:
+            fmt = {
+                "1": "decimal",
+                "a": "lowerLetter",
+                "A": "upperLetter",
+                "i": "lowerRoman",
+                "I": "upperRoman",
+            }[m3.group(2)]
+            return (m3.group(1), fmt, m3.group(3))
+    return None
+
+
+def _format_item(n: int, fmt: str) -> str:
+    if fmt == "lowerLetter":
+        return _letter(n).lower()
+    if fmt == "upperLetter":
+        return _letter(n)
+    if fmt == "lowerRoman":
+        return _roman(n).lower()
+    if fmt == "upperRoman":
+        return _roman(n)
+    return str(n)
+
+
+@_env(*_LIST_ENVS)
+def _env_list(r: LatexReader, env: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    opt = ts.read_optarg()
+    body = ts.read_env_body(env)
+    kind = {
+        "compactitem": "itemize",
+        "compactenum": "enumerate",
+        "inparaenum": "enumerate",
+        "asparaenum": "enumerate",
+        "tablenotes": "itemize",
+    }.get(env, env)
+    fmt = _parse_enum_label(detokenize(opt)) if (opt and kind == "enumerate") else None
+    start = 1
+    if opt:
+        sm = re.search(r"start\s*=\s*(\d+)", detokenize(opt))
+        if sm:
+            start = int(sm.group(1))
+    default_fmt = ["decimal", "lowerLetter", "lowerRoman", "upperLetter"][min(r.enum_depth, 3)]
+    num_fmt = fmt[1] if fmt else default_fmt
+    parts = split_top_level(body, CS, "item")
+    items: list[ListItem] = []
+    r.list_depth += 1
+    if kind == "enumerate":
+        r.enum_depth += 1
+    saved = r.target
+    try:
+        for i, part in enumerate(parts[1:]):
+            its = TokenStream(part)
+            lab = its.read_optarg()
+            sub = Builder()
+            anchor = Anchor([])
+            sub.add(anchor)
+            number = _format_item(start + i, num_fmt) if kind == "enumerate" else ""
+            r.target = _Target("item", number, anchor.names)
+            r.process(its, sub, st.style)
+            sub.par()
+            blocks = sub.blocks
+            if not blocks:
+                blocks = [Paragraph([anchor])]
+            label = r.inlines(lab, st.style) if lab is not None else None
+            items.append(ListItem(blocks, label))
+    finally:
+        r.list_depth -= 1
+        if kind == "enumerate":
+            r.enum_depth -= 1
+        r.target = saved
+    b.block(ListBlock(kind, items, start, fmt))
+
+
+@_env("thebibliography")
+def _env_thebibliography(r: LatexReader, env: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    ts.read_arg()  # widest label
+    body = ts.read_env_body(env)
+    items: list[BibItem] = []
+    for i, part in enumerate(split_top_level(body, CS, "bibitem")[1:], start=1):
+        its = TokenStream(part)
+        lab = its.read_optarg()
+        key = detokenize(its.read_arg()).strip()
+        rest: list[Tok] = []
+        while True:
+            t = its.next()
+            if t is None:
+                break
+            rest.append(t)
+        label = to_plain(detokenize(lab)) if lab is not None else str(i)
+        items.append(BibItem(key, label, r.inlines(rest)))
+    b.block(Bibliography(r._bib_title(), items))
+
+
+@_env(*_FLOAT_ENVS)
+def _env_float(r: LatexReader, env: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    base = env.rstrip("*")
+    if base in ("wrapfigure", "wraptable"):
+        ts.read_optarg()
+        ts.read_arg()
+        ts.read_optarg()
+        ts.read_arg()
+    elif base in ("subfigure", "subtable"):
+        ts.read_optarg()
+        ts.read_arg()
+    else:
+        ts.read_optarg()
+    body = ts.read_env_body(env)
+    is_sub = base in ("subfigure", "subtable")
+    if is_sub:
+        kind = "Subfigure" if base == "subfigure" else "Subtable"
+    elif "table" in base:
+        kind = "Table"
+    elif base.startswith("algorithm"):
+        kind = "Algorithm"
+    else:
+        kind = "Figure"
+    ctx = _FloatCtx(kind)
+    r.floats.append(ctx)
+    sub = Builder(None, "center")
+    try:
+        r.process(TokenStream(body), sub, st.style)
+        sub.par()
+    finally:
+        r.floats.pop()
+    cap = ctx.caption
+    if kind == "Algorithm":
+        for blk in sub.blocks:
+            b.block(blk)
+        if cap is not None:
+            b.block(Figure([], cap, False))
+        return
+    if is_sub:
+        for blk in sub.blocks:
+            b.block(blk)
+        if cap is not None:
+            inl: list[Inline] = [Text(f"({cap.number}) ")]
+            inl += cap.inlines
+            p = Paragraph(inl, "Caption", "center", True, list(cap.bookmarks))
+            b.block(p)
+        return
+    above = cap is not None and ctx.caption_pos == 0
+    if kind == "Table":
+        tables = [blk for blk in sub.blocks if isinstance(blk, Table)]
+        if tables and cap is not None:
+            tables[0].caption = cap
+            tables[0].caption_above = above
+            cap = None
+        for blk in sub.blocks:
+            b.block(blk)
+        if cap is not None:
+            b.block(Figure([], cap, above))
+        return
+    b.block(Figure(sub.blocks, cap, above))
+
+
+def _parse_colspec(spec: str) -> tuple[list[str], list[bool]]:
+    # expand *{n}{spec}
+    for _ in range(10):
+        m = re.search(r"\*\{(\d+)\}\{([^{}]*)\}", spec)
+        if not m:
+            break
+        spec = spec[: m.start()] + m.group(2) * int(m.group(1)) + spec[m.end() :]
+    spec = re.sub(r"[@!<>]\{(?:[^{}]|\{[^{}]*\})*\}", "", spec)
+    aligns: list[str] = []
+    vlines: list[bool] = [False]
+    i = 0
+    while i < len(spec):
+        c = spec[i]
+        if c == "|":
+            vlines[-1] = True
+        elif c in "lcrSXLCRJ":
+            aligns.append(
+                {
+                    "l": "left",
+                    "c": "center",
+                    "r": "right",
+                    "S": "center",
+                    "X": "left",
+                    "L": "left",
+                    "C": "center",
+                    "R": "right",
+                    "J": "both",
+                }[c]
+            )
+            vlines.append(False)
+        elif c in "pmb":
+            aligns.append("left")
+            vlines.append(False)
+            if i + 1 < len(spec) and spec[i + 1] == "{":
+                depth = 0
+                j = i + 1
+                while j < len(spec):
+                    if spec[j] == "{":
+                        depth += 1
+                    elif spec[j] == "}":
+                        depth -= 1
+                        if depth == 0:
+                            break
+                    j += 1
+                i = j
+        i += 1
+    return aligns or ["left"], vlines
+
+
+_RULES = {
+    "hline": 0.5,
+    "toprule": 1.0,
+    "midrule": 0.5,
+    "bottomrule": 1.0,
+    "Xhline": 1.0,
+    "hhline": 0.5,
+    "specialrule": 1.0,
+    "hdashline": 0.5,
+    "firsthline": 0.5,
+    "lasthline": 0.5,
+    "thickhline": 1.0,
+}
+
+
+@_env(*_TABULAR_ENVS)
+def _env_tabular(r: LatexReader, env: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    if env in ("tabular*", "tabularx", "tabulary", "xtabular"):
+        ts.read_arg()
+    ts.read_optarg()
+    spec = detokenize(ts.read_arg())
+    body = ts.read_env_body(env)
+    aligns, vlines = _parse_colspec(spec)
+    raw_rows = split_top_level(body, CS, "\\")
+    extra: list[list[Tok]] = []
+    for rr in raw_rows:
+        extra.extend(split_top_level(rr, CS, "tabularnewline"))
+    rows: list[TableRow] = []
+    pending_rule = 0.0
+    pending_partial: list[tuple[int, int, float]] = []
+    pending_rows: dict[int, int] = {}
+    caption_toks: list[Tok] | None = None
+    for row_toks in extra:
+        row_toks = _strip_row_opt(row_toks)
+        rule = 0.0
+        partial: list[tuple[int, int, float]] = []
+        rs = TokenStream(row_toks)
+        # leading rules
+        while True:
+            rs.skip_ws_par()
+            t = rs.peek()
+            if t is None or t.kind != CS:
+                break
+            if t.text in _RULES:
+                rs.next()
+                if t.text == "specialrule":
+                    rs.read_arg()
+                    rs.read_arg()
+                    rs.read_arg()
+                elif t.text in ("Xhline", "hhline"):
+                    rs.read_arg()
+                rule = max(rule, _RULES[t.text])
+            elif t.text in ("cline", "cmidrule", "cdashline"):
+                rs.next()
+                rs.read_optarg()
+                if t.text == "cmidrule":
+                    nxt = rs.peek()
+                    if nxt is not None and nxt.kind == TEXT and nxt.text.startswith("("):
+                        while True:
+                            x = rs.next()
+                            if x is None or ")" in x.text:
+                                break
+                rng = detokenize(rs.read_arg())
+                m = re.match(r"\s*(\d+)\s*-\s*(\d+)", rng)
+                if m:
+                    partial.append((int(m.group(1)), int(m.group(2)), 0.5))
+            elif t.text in (
+                "addlinespace",
+                "noalign",
+                "rowcolor",
+                "endhead",
+                "endfirsthead",
+                "endfoot",
+                "endlastfoot",
+                "morecmidrules",
+            ):
+                rs.next()
+                rs.read_optarg()
+                if t.text in ("noalign", "rowcolor"):
+                    rs.read_arg()
+            elif t.text == "caption":
+                rs.next()
+                rs.read_optarg()
+                caption_toks = rs.read_arg()
+            else:
+                break
+        remaining: list[Tok] = []
+        while True:
+            t = rs.next()
+            if t is None:
+                break
+            remaining.append(t)
+        if not any(t.kind not in (WS, PAR) for t in remaining):
+            # a segment holding only rules: they sit above the next row (or below the table)
+            pending_rule = max(pending_rule, rule)
+            pending_partial.extend(partial)
+            continue
+        rule = max(rule, pending_rule)
+        partial = partial + pending_partial
+        pending_rule = 0.0
+        pending_partial = []
+        cells: list[TableCell] = []
+        col = 0
+        for cell_toks in split_top_level(remaining, SPECIAL, "&"):
+            span = 1
+            align = aligns[col] if col < len(aligns) else "left"
+            cs = TokenStream(cell_toks)
+            cs.skip_ws_par()
+            t0 = cs.peek()
+            rowspan = 1
+            if t0 is not None and t0.kind == CS and t0.text == "multicolumn":
+                cs.next()
+                span = max(1, _parse_int(cs.read_arg(), 1))
+                cspec = detokenize(cs.read_arg())
+                a2, _ = _parse_colspec(cspec)
+                align = a2[0]
+                cell_toks = cs.read_arg()
+                cs = TokenStream(cell_toks)
+                cs.skip_ws_par()
+                t0 = cs.peek()
+            if t0 is not None and t0.kind == CS and t0.text == "multirow":
+                cs.next()
+                cs.read_optarg()
+                rowspan = max(1, _parse_int(cs.read_arg(), 1))
+                cs.read_optarg()
+                cs.read_arg()
+                cs.read_optarg()
+                cell_toks = cs.read_arg()
+                cs = TokenStream(cell_toks)
+            rest: list[Tok] = []
+            while True:
+                t = cs.next()
+                if t is None:
+                    break
+                rest.append(t)
+            blocks = r.blocks(rest, None, None, st.style)
+            cell = TableCell(blocks or [Paragraph([])], span, align, rowspan)
+            if pending_rows.get(col, 0) > 0 and not blocks:
+                cell.vmerge_continue = True
+                pending_rows[col] -= 1
+            elif rowspan > 1:
+                pending_rows[col] = rowspan - 1
+            cells.append(cell)
+            col += span
+        rows.append(TableRow(cells, rule, partial))
+    tbl = Table(rows, aligns, vlines, pending_rule)
+    if caption_toks is not None:
+        tbl.caption = r.make_caption("Table", caption_toks, True)
+        tbl.caption_above = True
+    b.block(tbl)
+
+
+def _theorem(r: LatexReader, env: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    td = r.theorems[env]
+    title = ts.read_optarg()
+    body = ts.read_env_body(env)
+    number: str | None = None
+    if td.counter:
+        within = ("__within__" + td.counter) in r.counters
+        number = r.fmt_counter(td.counter, within)
+    thm = Theorem(td.display, number, None, [], td.style)
+    if number:
+        r.target = _Target("theorem", number, thm.bookmarks, display=td.display)
+    if title is not None:
+        thm.title = r.inlines(title)
+    style = st.style.but(italic=True) if td.style == "plain" else st.style
+    thm.blocks = r.blocks(body, None, None, style)
+    b.block(thm)
+
+
+@_env("proof")
+def _env_proof(r: LatexReader, env: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    title = ts.read_optarg()
+    body = ts.read_env_body(env)
+    thm = Theorem(
+        "Proof",
+        None,
+        r.inlines(title) if title is not None else None,
+        r.blocks(body, None, None, st.style),
+        "proof",
+    )
+    b.block(thm)

@@ -1,0 +1,235 @@
+# loyaltex
+
+**Write in LaTeX. Deliver in Word. Keep your equations beautiful.**
+
+loyaltex converts LaTeX manuscripts into Microsoft Word documents whose equations are
+*native, editable Word equations*, whose citations are *clickable links to the reference
+list*, and whose numbering is *maintained by Word itself*. It runs entirely on your
+computer, uses only the Python standard library, and never touches the network while
+converting.
+
+[![CI](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/ci.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/gh/SwaragThaikkandi/loyaltex/graph/badge.svg)](https://codecov.io/gh/SwaragThaikkandi/loyaltex)
+[![NVD vulnerability audit](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/nvd-audit.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/nvd-audit.yml)
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/SwaragThaikkandi/loyaltex/badge)](https://securityscorecards.dev/viewer/?uri=github.com/SwaragThaikkandi/loyaltex)
+[![Scorecard workflow](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/scorecard.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/scorecard.yml)
+[![CodeQL](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/codeql.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/codeql.yml)
+[![Secret scanning](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/secrets-scan.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/secrets-scan.yml)
+[![Dependency review](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/dependency-review.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/dependency-review.yml)
+[![Package health](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/health.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/health.yml)
+[![PyPI](https://img.shields.io/pypi/v/loyaltex)](https://pypi.org/project/loyaltex/)
+[![Python versions](https://img.shields.io/pypi/pyversions/loyaltex.svg?logo=python&logoColor=FFE873)](https://pypi.org/project/loyaltex/)
+[![Runtime dependencies: 0](https://img.shields.io/badge/runtime%20dependencies-0-brightgreen)](pyproject.toml)
+[![License: MIT](https://img.shields.io/github/license/SwaragThaikkandi/loyaltex)](LICENSE)
+[![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg)](CODE_OF_CONDUCT.md)
+<!-- After registering the project at https://www.bestpractices.dev, add:
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/<ID>/badge)](https://www.bestpractices.dev/projects/<ID>) -->
+
+---
+
+## Why loyaltex?
+
+> Academicians are sometimes split between Word and LaTeX. For some people it is too hard
+> to compromise their love and loyalty towards LaTeX and the beautiful way in which it
+> depicts equations.
+
+Journals, co-authors, supervisors and grant offices still ask for `.docx`. Existing
+routes force a bad trade: equations pasted as pictures, citations as dead text, numbers
+typed by hand, or a cloud service that uploads an unpublished manuscript to somebody
+else's server. loyaltex exists so you never have to choose between the tool you love and
+the format you are asked for: you keep writing LaTeX, and your readers get a Word
+document that behaves as if it had been written in Word.
+
+## What you get in Word
+
+| In your LaTeX | In the Word document |
+|---|---|
+| `$…$`, `equation`, `align`, `gather`, `multline`, `cases`, matrices… | **Native Word equations (OMML)**: editable in Word's equation editor, not images |
+| `\label` / `\ref` / `\eqref` / `\autoref` / `\cref` | Word **cross-reference fields** (`REF`) that renumber when you press F9 |
+| Numbered equations, figures, tables | Word `SEQ` caption fields, so *Insert ▸ Table of Figures* works |
+| `\section`… `\appendix` | Word **Heading 1-6 styles** with Word's own multilevel numbering (1, 1.1, A, A.1) |
+| `\cite`, `\citep`, `\citet`, `\parencite`, `\textcite`… | **Hyperlinks to the reference entry**, with the full reference as a hover tooltip |
+| `.bib` files | A formatted reference list **plus** every entry in Word's *References ▸ Manage Sources* |
+| `\footnote`, `\thanks` | Real Word footnotes |
+| `\tableofcontents` | A Word TOC field, pre-filled with clickable entries |
+| `figure` + `\includegraphics` | Embedded images (PNG/JPEG/GIF/BMP; PDF/EPS via local poppler/Ghostscript if installed) |
+| `tabular` with `booktabs`, `\multicolumn`, `\multirow`, `\hline`, `\cline` | Word tables with matching rules and merged cells |
+| `theorem`/`lemma`/`definition`/`proof` (`amsthm`) | Numbered theorem blocks, ∎ at the end of proofs |
+| `\newcommand`, `\def`, `\DeclareMathOperator`, `\newenvironment` | Expanded, in text and in math |
+| `itemize`, `enumerate` (incl. `enumitem` labels), `description` | Word lists with real numbering |
+| `verbatim`, `lstlisting`, `minted`, `\verb` | Monospaced code blocks |
+
+## Install
+
+```bash
+pip install loyaltex
+```
+
+or, for the latest development version:
+
+```bash
+pip install git+https://github.com/SwaragThaikkandi/loyaltex.git
+```
+
+loyaltex needs Python ≥ 3.10 and **no other packages**.
+
+## Quick start
+
+```bash
+loyaltex paper.tex                 # writes paper.docx next to it
+loyaltex paper.tex -o submission.docx --bib extra.bib --paper a4
+loyaltex paper.tex --latex-look    # Latin Modern text and math fonts in Word
+```
+
+```python
+from loyaltex import convert
+
+result = convert("paper.tex", "paper.docx")
+print(result.stats)      # {'equations': 34, 'citations': 11, 'figures': 1, ...}
+print(result.warnings)   # anything that could not be converted faithfully
+```
+
+A complete example lives in [`examples/paper.tex`](examples/paper.tex); CI converts it on
+every commit and publishes the resulting `.docx` as a build artifact.
+
+### Getting the LaTeX look
+
+Word can typeset equations with any OpenType math font. Install the free
+[Latin Modern](https://www.gust.org.pl/projects/e-foundry/latin-modern) fonts
+(*Latin Modern Roman* and *Latin Modern Math*) and run with `--latex-look`. Your
+co-authors' Word will then render text and equations in the Computer Modern style you
+know. Without those fonts, Word falls back to Cambria / Cambria Math.
+
+### After opening in Word
+
+All numbers are already correct when the file opens. If you **edit** the document in
+Word (add a section, move a figure), select all (Ctrl+A) and press **F9** to let Word
+renumber cross-references, captions and the table of contents. Page references
+(`\pageref`) and TOC page numbers are filled in on that first F9.
+
+## Citations and references
+
+* The citation style is detected from `\bibliographystyle`, `natbib` options or the
+  `biblatex` style: **numeric** (`[1]`, IEEE-like list), **alpha** (`[Smi20]`) or
+  **author-year** (`(Smith et al., 2020)`, APA-like list with `2020a`/`2020b`
+  disambiguation). Override with `--cite-style`.
+* Every citation is a Word hyperlink to a bookmark on its reference entry; hovering shows
+  the full reference. Clicking it jumps to the entry, and the links survive *Save as PDF*.
+* All entries are also written to Word's bibliography store, so co-authors can keep
+  citing them with *References ▸ Insert Citation*.
+* `thebibliography` environments work too (labels and `natbib`-style
+  `Author(Year)` items included).
+
+## Privacy and security
+
+loyaltex was designed for unpublished work:
+
+* **No network during conversion.** The converter has no networking code path; the only
+  module that talks to the internet is the opt-in `loyaltex audit` command below.
+* **Zero runtime dependencies.** Nothing third-party runs when you convert, so there is
+  no supply chain that could exfiltrate a manuscript.
+* **Sandboxed file access.** `\input`, `\include`, `\includegraphics` and `.bib` files
+  may only come from the document's own folder tree unless you pass
+  `--allow-outside-files`, so a hostile `.tex` file cannot pull `~/.ssh/id_rsa` into the
+  `.docx`.
+* **Safe links.** Only `http(s)`, `mailto`, `ftp` and `doi:` links are created;
+  `file:` or `javascript:` targets are kept as plain text.
+* **No hidden metadata.** No user name, machine name or timestamps are written
+  (opt in with `--timestamp`; `SOURCE_DATE_EPOCH` is respected). Output is
+  byte-for-byte reproducible.
+* **Local tools only, safely.** PDF/EPS figures are rasterised only with programs already
+  installed on your machine, called without a shell, and Ghostscript runs with `-dSAFER`.
+
+See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
+
+## Vulnerability warnings from the NIST NVD
+
+loyaltex is linked to the [NIST National Vulnerability Database](https://nvd.nist.gov) so
+that you are warned when something it runs on has a known vulnerability.
+
+```bash
+loyaltex audit                      # Python interpreter + helper tools (pdftoppm, Ghostscript)
+loyaltex audit --scope env          # ... plus every installed package with an NVD identifier
+loyaltex audit -r requirements.txt  # ... plus pinned requirements
+loyaltex audit --json --output nvd.json --fail-on high   # for CI pipelines
+loyaltex audit --offline            # re-read the last results without any network access
+```
+
+* **What is sent:** only public product identifiers such as `cpe:2.3:a:python:python`.
+  Your versions are compared **locally**, so not even the version you run leaves your
+  machine. Nothing about your documents is ever sent.
+* Results are cached for 12 hours. Set `NVD_API_KEY`
+  ([free key](https://nvd.nist.gov/developers/request-an-api-key)) for faster queries.
+* Exit status: `0` clean, `1` findings at/above `--fail-on` (default `high`),
+  `3` the NVD could not be reached.
+* Known-exploited vulnerabilities (CISA KEV) are highlighted.
+
+The [NVD audit workflow](.github/workflows/nvd-audit.yml) runs the same check **every
+day** for every supported Python version. It keeps one GitHub issue (label `nvd-audit`)
+up to date with the findings, closes it automatically when everything is clean, and turns
+the badge above red on critical findings, so users are warned on the project page too.
+
+## Automations that keep the package healthy
+
+A converter that people trust with their manuscripts has to stay trustworthy long after
+release, so maintenance is automated:
+
+| Automation | When | What it guards |
+|---|---|---|
+| [CI](.github/workflows/ci.yml) | every push / PR | ruff, ruff-format, **mypy --strict**, Bandit; tests on Linux, Windows and macOS × Python 3.10-3.14; example paper must convert with zero warnings; wheel must install with **zero dependencies** |
+| [Codecov](codecov.yml) | every CI run | branch coverage ≥ 90 % for the project *and* for every patch, per-component reports |
+| [NVD audit](.github/workflows/nvd-audit.yml) | daily | known CVEs in the runtime (NIST NVD), tracked in an auto-managed issue |
+| [CodeQL](.github/workflows/codeql.yml) | push / PR / weekly | static security analysis |
+| [OpenSSF Scorecard](.github/workflows/scorecard.yml) | weekly | supply-chain security posture, published publicly |
+| [Secret scanning](.github/workflows/secrets-scan.yml) | push / PR | leaked credentials (TruffleHog) |
+| [Dependency review](.github/workflows/dependency-review.yml) | PR | vulnerable or incompatibly licensed new dependencies |
+| [Dependabot](.github/dependabot.yml) | weekly | updates for SHA-pinned Actions and dev tooling |
+| [Package health](.github/workflows/health.yml) | weekly | next Python pre-release, newest tooling, pip-audit, coverage floor, **performance budget** |
+| [Release](.github/workflows/release.yml) | on GitHub release | PyPI Trusted Publishing (no tokens) + signed build provenance |
+| [Stale bot](.github/workflows/stale.yml) | daily | tidy tracker; security issues are exempt |
+| [pre-commit](.pre-commit-config.yaml) | every commit | formatting, linting, secret detection locally |
+
+Every third-party Action is pinned to a full commit SHA, all workflows default to
+read-only permissions, and runners are hardened with `harden-runner`.
+
+## Performance
+
+loyaltex is a single-pass, regex-driven converter that writes XML by string building.
+On a laptop, a 166 KiB LaTeX file with 1 280 equations, 440 citations and 40 figures
+converts in about 0.3 s. The weekly health check enforces a time budget so it stays fast.
+
+## Limitations
+
+* TikZ/PGF pictures, `\usepackage`-specific macros that are not listed above and
+  user-defined commands with optional xparse arguments are not interpreted; unknown
+  commands keep their text and are reported as warnings.
+* `biblatex` data files are read as BibTeX; exotic `biblatex` entry types fall back to
+  a generic format.
+* Word cannot natively number a single row inside an aligned equation group, so numbered
+  `align` environments are laid out as an invisible table that keeps the `=` signs aligned.
+
+Issues with a minimal LaTeX example are very welcome. Please don't attach unpublished
+manuscripts.
+
+## Development
+
+```bash
+git clone https://github.com/SwaragThaikkandi/loyaltex.git
+cd loyaltex
+python -m venv .venv && . .venv/bin/activate     # Windows: .venv\Scripts\activate
+pip install -e ".[dev]"
+pre-commit install
+pytest --cov=loyaltex --cov-branch                # >= 90 % branch coverage required
+ruff check . && ruff format --check . && mypy && bandit -c pyproject.toml -r src
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the architecture and how to check output in
+Word.
+
+## Citing loyaltex
+
+If loyaltex helped you deliver a paper, please cite it. See [CITATION.cff](CITATION.cff).
+
+## License
+
+[MIT](LICENSE)

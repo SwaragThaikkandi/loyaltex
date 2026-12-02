@@ -1,0 +1,149 @@
+# Daily check of everything loyaltex runs on against the NIST National
+# Vulnerability Database (https://nvd.nist.gov).
+#
+# * Each supported Python version is audited with `loyaltex audit --scope env`
+#   (the interpreter, pip/setuptools and the helper tools on the runner).
+# * Findings are collected into ONE pinned GitHub issue labelled `nvd-audit`,
+#   updated in place every run and closed automatically when everything is clean.
+# * The workflow (and its README badge) turns red when a finding is at or above
+#   FAIL_ON, so users see the warning on the project page as well.
+#
+# Optional: add an `NVD_API_KEY` repository secret (free from
+# https://nvd.nist.gov/developers/request-an-api-key) for higher rate limits.
+name: NVD vulnerability audit
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - pyproject.toml
+      - src/loyaltex/security/**
+      - .github/workflows/nvd-audit.yml
+
+permissions: read-all
+
+concurrency:
+  group: nvd-audit
+  cancel-in-progress: false
+
+env:
+  FAIL_ON: CRITICAL
+
+jobs:
+  audit:
+    name: Audit (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 2 # be gentle with the public NVD API
+      matrix:
+        python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+    steps:
+      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install .
+      - name: Query the NVD
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+          LOYALTEX_CACHE_DIR: ${{ runner.temp }}/nvd-cache
+        run: |
+          loyaltex audit --scope env --json --output "nvd-${{ matrix.python }}.json" --fail-on none
+          {
+            echo "### NVD audit - Python ${{ matrix.python }}"
+            echo '```'
+            loyaltex audit --scope env --offline --fail-on none
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nvd-report-${{ matrix.python }}
+          path: nvd-${{ matrix.python }}.json
+          retention-days: 30
+
+  report:
+    name: Publish findings
+    needs: audit
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: nvd-report-*
+          path: reports
+          merge-multiple: true
+      - name: Create, update or close the tracking issue
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+            const order = ['NONE', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
+            const failOn = (process.env.FAIL_ON || 'CRITICAL').toUpperCase();
+            const dir = 'reports';
+            const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.endsWith('.json')) : [];
+            if (files.length === 0) { core.setFailed('No audit reports were produced.'); return; }
+            const rows = new Map();
+            const errors = [];
+            let worst = 'NONE';
+            for (const f of files) {
+              const r = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
+              for (const e of r.errors || []) errors.push(`${f}: ${e}`);
+              for (const x of r.findings || []) {
+                const key = `${x.cve}|${x.component}|${x.version}`;
+                if (!rows.has(key)) rows.set(key, x);
+                if (order.indexOf(x.severity) > order.indexOf(worst)) worst = x.severity;
+              }
+            }
+            const { owner, repo } = context.repo;
+            const title = 'Security: known vulnerabilities reported by the NVD audit';
+            const label = 'nvd-audit';
+            const run = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            try { await github.rest.issues.createLabel({ owner, repo, name: label, color: 'b60205',
+              description: 'Opened automatically by the NVD vulnerability audit' }); } catch (e) {}
+            const open = await github.rest.issues.listForRepo({ owner, repo, state: 'open', labels: label });
+            const existing = open.data.find(i => i.title === title);
+            if (rows.size === 0) {
+              await core.summary.addRaw('No known vulnerabilities found in the NVD.').write();
+              if (existing) {
+                await github.rest.issues.createComment({ owner, repo, issue_number: existing.number,
+                  body: `The [latest NVD audit](${run}) found no known vulnerabilities. Closing.` });
+                await github.rest.issues.update({ owner, repo, issue_number: existing.number, state: 'closed' });
+              }
+            } else {
+              const sorted = [...rows.values()].sort((a, b) => (b.score || 0) - (a.score || 0));
+              let body = `The [scheduled NVD audit](${run}) found **${rows.size}** known ` +
+                `vulnerabilities (worst: **${worst}**) in software loyaltex runs on.\n\n` +
+                `| CVE | Severity | CVSS | Component | Version | KEV |\n|---|---|---|---|---|---|\n`;
+              for (const x of sorted) {
+                body += `| [${x.cve}](${x.url}) | ${x.severity} | ${x.score ?? 'n/a'} | ` +
+                  `${x.component} | ${x.version} | ${x.known_exploited ? 'yes' : ''} |\n`;
+              }
+              if (errors.length) body += `\n<details><summary>Errors</summary>\n\n${errors.join('\n')}\n</details>\n`;
+              body += `\nUsers: run \`loyaltex audit\` to check your own installation.\n` +
+                `Source: [NIST National Vulnerability Database](https://nvd.nist.gov). ` +
+                `This issue is updated by every run and closed automatically once clean.`;
+              if (existing) {
+                await github.rest.issues.update({ owner, repo, issue_number: existing.number, body });
+              } else {
+                await github.rest.issues.create({ owner, repo, title, body, labels: [label, 'security'] });
+              }
+              await core.summary.addRaw(body).write();
+            }
+            if (order.indexOf(worst) >= order.indexOf(failOn) && failOn !== 'NONE') {
+              core.setFailed(`NVD audit: ${worst} severity findings (threshold ${failOn}).`);
+            }

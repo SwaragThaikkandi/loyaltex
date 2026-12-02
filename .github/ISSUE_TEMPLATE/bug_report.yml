@@ -1,0 +1,33 @@
+name: Conversion problem / bug
+description: Something converted wrongly, or loyaltex crashed
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping! **Please do not paste unpublished manuscripts.** A minimal
+        LaTeX snippet that reproduces the problem is ideal.
+  - type: textarea
+    id: latex
+    attributes:
+      label: Minimal LaTeX input
+      render: latex
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected in Word
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened (warnings, screenshot of the Word output)
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: "loyaltex 0.1.0, Python 3.13, Word 365 (Windows)"
+    validations:
+      required: true

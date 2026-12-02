@@ -1,0 +1,155 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage[numbers]{natbib}
+
+% --- user macros are expanded, inside and outside math ------------------
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\norm}[1]{\left\lVert #1 \right\rVert}
+\newcommand{\RR}{\mathrm{RR}}
+\DeclareMathOperator{\DET}{DET}
+\DeclareMathOperator*{\argmin}{arg\,min}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}
+
+\title{Recurrence Quantification in Practice:\\ A Worked Example\thanks{Typeset in
+\LaTeX{} and delivered as a Word document by \texttt{loyaltex}.}}
+\author{Jane Q. Researcher \and John R. Collaborator}
+\affiliation{Department of Complex Systems, Example University}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Recurrence plots~\citep{eckmann1987} turn a time series into a picture of when
+a system revisits earlier states. We show how recurrence rate and determinism are
+computed from a delay embedding~\citep{takens1981}, how to choose the embedding
+parameters~\citep{fraser1986,kennel1992}, and how the multidimensional variant
+of \citet{wallot2016} generalises the method.
+\end{abstract}
+
+\begin{keywords}
+recurrence plots; nonlinear dynamics; delay embedding; determinism
+\end{keywords}
+
+\tableofcontents
+
+\section{Introduction}\label{sec:intro}
+Since their introduction, recurrence plots have become a standard tool of
+nonlinear time-series analysis~\citep{marwan2007,webber1994}. This note fixes
+notation (Section~\ref{sec:method}), states the main estimator in
+Eq.~\eqref{eq:det}, and illustrates the method in Figure~\ref{fig:rp}.\footnote{All
+numbers in this note are illustrative; see \url{https://github.com/SwaragThaikkandi/SMdRQA}
+for a full implementation.}
+
+\section{Method}\label{sec:method}
+\subsection{Delay embedding}
+Given a scalar series $u_1, \dots, u_N$, the delay vectors are
+\begin{equation}\label{eq:embedding}
+  \mathbf{x}_i = \bigl(u_i, u_{i+\tau}, \dots, u_{i+(m-1)\tau}\bigr) \in \R^m ,
+\end{equation}
+where the delay $\tau$ is chosen from the first minimum of the average mutual
+information and the dimension $m$ by the false-nearest-neighbour criterion.
+
+\begin{definition}[Recurrence matrix]\label{def:rm}
+For a threshold $\varepsilon > 0$ the recurrence matrix is
+\begin{equation}
+  R_{ij} = \Theta\!\left(\varepsilon - \norm{\mathbf{x}_i - \mathbf{x}_j}\right),
+  \qquad i, j = 1, \dots, N ,
+\end{equation}
+with $\Theta$ the Heaviside step function.
+\end{definition}
+
+\subsection{Recurrence measures}
+The recurrence rate and determinism are
+\begin{align}
+  \RR &= \frac{1}{N^2} \sum_{i,j=1}^{N} R_{ij}, \label{eq:rr} \\
+  \DET &= \frac{\sum_{l=l_{\min}}^{N} l\, P(l)}{\sum_{i,j=1}^{N} R_{ij}}, \label{eq:det}
+\end{align}
+where $P(l)$ is the histogram of diagonal line lengths. The threshold can be tuned by
+\[
+  \hat{\varepsilon} = \argmin_{\varepsilon > 0} \bigl| \RR(\varepsilon) - \rho \bigr| ,
+\]
+and a piecewise rule such as
+\begin{equation*}
+  w(\varepsilon) =
+  \begin{cases}
+    0 & \text{if } \varepsilon < 0,\\
+    \sqrt[3]{\varepsilon}\,e^{-\varepsilon^2/2} & \text{otherwise.}
+  \end{cases}
+\end{equation*}
+
+\begin{theorem}[Invariance]\label{thm:inv}
+$\RR$ and $\DET$ are invariant under any isometry
+$T:\R^m \to \R^m$, i.e.\ $\norm{T\mathbf{x}-T\mathbf{y}} = \norm{\mathbf{x}-\mathbf{y}}$.
+\end{theorem}
+\begin{proof}
+Isometries preserve every pairwise distance, hence every entry of $R$.
+\end{proof}
+
+\section{Results}\label{sec:results}
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.55\textwidth]{recurrence}
+  \caption{Recurrence plot of the logistic map at $r = 3.83$ with $m=2$, $\tau = 1$.}
+  \label{fig:rp}
+\end{figure}
+
+Table~\ref{tab:measures} lists the measures for three regimes; the chaotic regime
+has the lowest determinism, as expected from Theorem~\ref{thm:inv}'s
+companion results in~\cite{marwan2007}.
+
+\begin{table}[ht]
+  \centering
+  \caption{Recurrence measures for the logistic map.}
+  \label{tab:measures}
+  \begin{tabular}{lcc}
+    \toprule
+    Regime & $\RR$ (\%) & $\DET$ \\
+    \midrule
+    Periodic ($r=3.5$)   & 25.0 & 1.00 \\
+    Intermittent ($r=3.83$) & 9.4 & 0.93 \\
+    Chaotic ($r=4.0$)    & 4.1  & 0.71 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Practical checklist:
+\begin{enumerate}
+  \item Estimate $\tau$ and $m$ (Section~\ref{sec:method}).
+  \item Fix $\varepsilon$ so that $\RR \approx 5\%$:
+    \begin{itemize}
+      \item use a fixed rate, or
+      \item use a fixed distance.
+    \end{itemize}
+  \item Report \emph{all} parameters.
+\end{enumerate}
+
+\begin{description}
+  \item[RR] fraction of recurrent points;
+  \item[DET] fraction of recurrent points on diagonal lines.
+\end{description}
+
+\section{Discussion}
+As \citet{webber1994} noted, recurrence measures are robust to non-stationarity.
+Classic typesetting references are \citet{knuth1984} and \citet{lamport1994}.
+A short code fragment:
+\begin{verbatim}
+rr = R.sum() / N**2   # recurrence rate
+\end{verbatim}
+
+\appendix
+\section{Derivation of Equation~(\ref{eq:rr})}\label{app:deriv}
+Summing $R_{ij}$ over all $N^2$ pairs and dividing by $N^2$ gives~\eqref{eq:rr}.
+
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+
+\end{document}

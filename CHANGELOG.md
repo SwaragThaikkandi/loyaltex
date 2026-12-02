@@ -1,0 +1,29 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/).
+
+## [0.1.0] - 2026-12-02
+
+### Added
+- LaTeX → DOCX conversion using only the Python standard library.
+- LaTeX math → native Word equations (OMML): fractions, roots, scripts, n-ary operators,
+  limits, functions, `\left…\right` delimiters, accents, matrices, `cases`, `aligned`,
+  `\overbrace`/`\underbrace`, `\boxed`, `\cancel`, math alphabets and more.
+- Numbered equations (`equation`, `align`, `gather`, `multline`, `eqnarray`, `\tag`,
+  `\numberwithin`) with Word `SEQ`/`STYLEREF` fields and bookmarks.
+- Cross-references as Word `REF`/`PAGEREF` fields; headings numbered by Word's
+  multilevel list, including appendices.
+- BibTeX parsing; numeric, alpha and author-year styles detected from the document;
+  citations hyperlinked to their reference entry with hover tooltips; references exported
+  to Word's Source Manager.
+- Footnotes, figures (PNG/JPEG/GIF/BMP, PDF/EPS via local poppler/Ghostscript), tables
+  with booktabs rules and merged cells, lists, theorems/proofs, verbatim code, title
+  block, abstract, keywords, pre-filled table of contents.
+- `loyaltex audit`: opt-in vulnerability audit against the NIST NVD.
+- Sandboxed file access, link-scheme allowlist, reproducible output with no personal
+  metadata.
+- CI on Linux/Windows/macOS × Python 3.10-3.14, Codecov, daily NVD audit with an
+  auto-managed issue, CodeQL, OpenSSF Scorecard, TruffleHog, dependency review,
+  Dependabot, weekly health checks and Trusted-Publishing releases.

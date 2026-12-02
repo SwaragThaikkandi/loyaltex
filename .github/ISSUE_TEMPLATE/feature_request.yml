@@ -1,0 +1,16 @@
+name: Feature request / unsupported LaTeX
+description: A package, command or environment you would like supported
+labels: [enhancement]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What should loyaltex support?
+      description: The LaTeX command/package and how it should look in Word.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Example
+      render: latex
