@@ -4,6 +4,8 @@ name: Dependency review
 
 on:
   pull_request:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
@@ -20,6 +22,9 @@ jobs:
           persist-credentials: false
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
+          # pull requests compare against their base; pushes against the previous commit
+          base-ref: ${{ github.event.pull_request.base.sha || github.event.before }}
+          head-ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fail-on-severity: moderate
           # GPL-3.0-incompatible licences
           deny-licenses: GPL-2.0-only, EPL-1.0, CDDL-1.0, SSPL-1.0, BUSL-1.1

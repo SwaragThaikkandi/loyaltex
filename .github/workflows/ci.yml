@@ -42,6 +42,9 @@ jobs:
   test:
     name: Tests (${{ matrix.os }}, Python ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      id-token: write # Codecov upload via OIDC: no long-lived token secret needed
     strategy:
       fail-fast: false
       matrix:
@@ -65,7 +68,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
-          token: ${{ secrets.CODECOV_TOKEN }}
+          use_oidc: true
           files: coverage.xml
           flags: ${{ matrix.os }},py${{ matrix.python }}
           name: ${{ matrix.os }}-py${{ matrix.python }}

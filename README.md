@@ -17,8 +17,12 @@ converting.
 [![Secret scanning](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/secrets-scan.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/secrets-scan.yml)
 [![Dependency review](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/dependency-review.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/dependency-review.yml)
 [![Package health](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/health.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/health.yml)
+[![Version](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2FSwaragThaikkandi%2Floyaltex%2Fmain%2Fpyproject.toml&query=%24.project.version&label=version)](pyproject.toml)
+[![Python](https://img.shields.io/python/required-version-toml?tomlFilePath=https%3A%2F%2Fraw.githubusercontent.com%2FSwaragThaikkandi%2Floyaltex%2Fmain%2Fpyproject.toml&logo=python&logoColor=FFE873)](pyproject.toml)
+<!-- After the first PyPI release, these can replace the two badges above:
 [![PyPI](https://img.shields.io/pypi/v/loyaltex)](https://pypi.org/project/loyaltex/)
-[![Python versions](https://img.shields.io/pypi/pyversions/loyaltex.svg?logo=python&logoColor=FFE873)](https://pypi.org/project/loyaltex/)
+[![Python versions](https://img.shields.io/pypi/pyversions/loyaltex.svg?logo=python&logoColor=FFE873)](https://pypi.org/project/loyaltex/) -->
+
 [![Runtime dependencies: 0](https://img.shields.io/badge/runtime%20dependencies-0-brightgreen)](pyproject.toml)
 [![License: GPL-3.0](https://img.shields.io/github/license/SwaragThaikkandi/loyaltex)](LICENSE)
 [![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg)](CODE_OF_CONDUCT.md)
@@ -85,8 +89,8 @@ loyaltex paper.tex --latex-look    # Latin Modern text and math fonts in Word
 from loyaltex import convert
 
 result = convert("paper.tex", "paper.docx")
-print(result.stats)      # {'equations': 34, 'citations': 11, 'figures': 1, ...}
-print(result.warnings)   # anything that could not be converted faithfully
+print(result.stats)  # {'equations': 34, 'citations': 11, 'figures': 1, ...}
+print(result.warnings)  # anything that could not be converted faithfully
 ```
 
 A complete example lives in [`examples/paper.tex`](examples/paper.tex); CI converts it on
