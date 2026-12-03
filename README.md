@@ -287,9 +287,6 @@ ruff check . && ruff format --check . && mypy && bandit -c pyproject.toml -r src
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the architecture and how to check output in
 Word.
 
-## Citing loyaltex
-
-If loyaltex helped you deliver a paper, please cite it. See [CITATION.cff](CITATION.cff).
 
 ## License
 
