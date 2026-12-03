@@ -1,0 +1,112 @@
+
+name: Build Provenance Verification
+
+on:
+  workflow_run:
+    workflows: ["Release"]
+    types: [completed]
+
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, e.g. v0.1.0"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  attestations: read
+
+jobs:
+  verify:
+    name: Verify release provenance
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Determine release tag
+        id: release
+        env:
+          EVENT: ${{ github.event_name }}
+          RUN_TAG: ${{ github.event.workflow_run.head_branch }}
+          INPUT_TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ "$EVENT" == "workflow_run" ]]; then
+            TAG="$RUN_TAG"
+          else
+            TAG="$INPUT_TAG"
+          fi
+
+          if [[ ! "$TAG" =~ ^v[0-9] ]]; then
+            echo "::error::Invalid release tag: $TAG"
+            exit 1
+          fi
+
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Download release distributions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+
+          gh release download "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --dir dist \
+            --pattern '*.whl' \
+            --pattern '*.tar.gz'
+
+          shopt -s nullglob
+          wheels=(dist/*.whl)
+          sdists=(dist/*.tar.gz)
+
+          if (( ${#wheels[@]} == 0 )); then
+            echo "::error::No wheel found."
+            exit 1
+          fi
+
+          if (( ${#sdists[@]} == 0 )); then
+            echo "::error::No source distribution found."
+            exit 1
+          fi
+
+      - name: Verify signed provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          shopt -s nullglob
+          artifacts=(dist/*.whl dist/*.tar.gz)
+
+          for artifact in "${artifacts[@]}"; do
+            echo "Verifying: $artifact"
+
+            gh attestation verify "$artifact" \
+              --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow \
+                "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+              --source-ref "refs/tags/$TAG"
+          done
+
+          {
+            echo "## Build Provenance Verification"
+            echo
+            echo "**Release:** $TAG"
+            echo
+            echo "All distributions passed signature and provenance verification."
+            echo
+            for artifact in "${artifacts[@]}"; do
+              echo "- $(basename "$artifact"): VERIFIED"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
