@@ -31,6 +31,7 @@ converting.
 [![Downloads](https://img.shields.io/pepy/dt/loyaltex?cacheSeconds=3600)](https://pepy.tech/project/loyaltex)
 
 ### Security
+[![Security Posture](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/SwaragThaikkandi/loyaltex/main/sec-posture.json)](https://github.com/SwaragThaikkandi/loyaltex)
 [![Harden-Runner Monitored](https://img.shields.io/badge/Harden--Runner-Monitored-blue)](https://app.stepsecurity.io/github/SwaragThaikkandi/loyaltex/actions/runs)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/SwaragThaikkandi/loyaltex/badge)](https://securityscorecards.dev/viewer/?uri=github.com/SwaragThaikkandi/loyaltex)
 [![Scorecard supply-chain security](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/scorecard.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/scorecard.yml)
