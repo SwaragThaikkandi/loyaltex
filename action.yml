@@ -1,16 +1,37 @@
-name: "Setup LoyalTex"
-description: "Set up Python and install LoyalTex, the LaTeX-to-Word converter."
+
+name: "LoyalTex"
+description: "Set up LoyalTex and run a workflow-defined LaTeX-to-DOCX conversion or document-processing command."
 author: "Swarag Thaikkandi"
 
 inputs:
   python-version:
-    description: "Python version to configure on the runner."
+    description: "Python version to use."
     required: false
     default: "3.11"
+
   loyaltex-version:
-    description: "LoyalTex version to install, or 'latest' for the newest PyPI release."
+    description: "LoyalTex version to install. Use an exact PyPI version for reproducible builds, or 'latest' for the newest release."
     required: false
     default: "0.1.0"
+
+  command:
+    description: "Required shell command or Python script invocation to execute after installing LoyalTex."
+    required: true
+
+  working-directory:
+    description: "Directory in which the command runs."
+    required: false
+    default: "."
+
+  input-path:
+    description: "Optional input file or directory, exposed as LOYALTEX_INPUT_PATH."
+    required: false
+    default: ""
+
+  output-path:
+    description: "Optional output file or directory, exposed as LOYALTEX_OUTPUT_PATH."
+    required: false
+    default: ""
 
 outputs:
   installed-version:
@@ -21,7 +42,7 @@ runs:
   using: "composite"
   steps:
     - name: Set up Python
-      uses: actions/setup-python@v7.1.0
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version: ${{ inputs.python-version }}
 
@@ -33,13 +54,44 @@ runs:
       run: |
         set -euo pipefail
 
-        python -m pip install --upgrade pip
-
-        if [[ "${LOYALTEX_VERSION}" == "latest" ]]; then
-          python -m pip install --upgrade loyaltex
-        else
-          python -m pip install "loyaltex==${LOYALTEX_VERSION}"
+        if [[ -z "${LOYALTEX_VERSION}" ]]; then
+          echo "::error::loyaltex-version cannot be empty."
+          exit 1
         fi
 
-        INSTALLED_VERSION="$(python -c 'from importlib.metadata import version; print(version("loyaltex"))')"
+        if [[ "${LOYALTEX_VERSION}" == "latest" ]]; then
+          python -m pip install --disable-pip-version-check --no-input --upgrade loyaltex
+        else
+          python -m pip install --disable-pip-version-check --no-input "loyaltex==${LOYALTEX_VERSION}"
+        fi
+
+        INSTALLED_VERSION="$(
+          python -c 'from importlib.metadata import version; print(version("loyaltex"))'
+        )"
+
         echo "version=${INSTALLED_VERSION}" >> "${GITHUB_OUTPUT}"
+        echo "Installed LoyalTex ${INSTALLED_VERSION}"
+
+    - name: Run LoyalTex command
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        LOYALTEX_COMMAND: ${{ inputs.command }}
+        LOYALTEX_INPUT_PATH: ${{ inputs.input-path }}
+        LOYALTEX_OUTPUT_PATH: ${{ inputs.output-path }}
+        LOYALTEX_VERSION: ${{ steps.install.outputs.version }}
+      run: |
+        set -euo pipefail
+
+        if [[ -z "${LOYALTEX_COMMAND//[[:space:]]/}" ]]; then
+          echo "::error::The 'command' input is required."
+          exit 1
+        fi
+
+        if [[ -n "${LOYALTEX_INPUT_PATH}" && ! -e "${LOYALTEX_INPUT_PATH}" ]]; then
+          echo "::error::Input path does not exist: ${LOYALTEX_INPUT_PATH}"
+          exit 1
+        fi
+
+        echo "Running LoyalTex workflow command..."
+        bash --noprofile --norc -euo pipefail -c "${LOYALTEX_COMMAND}"
