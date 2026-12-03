@@ -141,7 +141,11 @@ jobs:
         shell: python
         run: |
           import json
+          import os
           from pathlib import Path
+
+          # GitHub exposes VERSION as an environment variable, not a Python global.
+          VERSION = os.environ["VERSION"]
 
           spdx_path = Path(f"sbom/loyaltex-{VERSION}.spdx.json")
           cdx_path = Path(f"sbom/loyaltex-{VERSION}.cdx.json")
