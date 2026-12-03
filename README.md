@@ -66,7 +66,9 @@ converting.
 
 ### Github Actions
 
-[![Action Validation](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/action-validation.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/action-validation.yml)
+
+[![Action Validation](https://img.shields.io/github/actions/workflow/status/SwaragThaikkandi/loyaltex/action-validation.yml?branch=main&label=Action%20Validation)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/action-validation.yml)
+
 
 ### Community
 
