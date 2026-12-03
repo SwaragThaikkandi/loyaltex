@@ -1,0 +1,103 @@
+
+name: LoyalTex Action Validation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - action.yml
+      - src/**
+      - pyproject.toml
+      - .github/workflows/action-validation.yml
+  pull_request:
+    paths:
+      - action.yml
+      - src/**
+      - pyproject.toml
+      - .github/workflows/action-validation.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Test GitHub Action
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Create LaTeX test document
+        shell: bash
+        run: |
+          cat > action-smoke.tex <<'EOF'
+          \documentclass{article}
+          \begin{document}
+          LoyalTex GitHub Action smoke test.
+
+          \[
+            x^2 + y^2 = z^2
+          \]
+
+          Successful LaTeX-to-Word conversion.
+          \end{document}
+          EOF
+
+      - name: Run LoyalTex Action
+        id: convert
+        uses: ./
+        with:
+          python-version: "3.11"
+          loyaltex-version: "0.1.0"
+          input-path: action-smoke.tex
+          output-path: action-smoke.docx
+          command: |
+            loyaltex convert "$LOYALTEX_INPUT_PATH" \
+              --output "$LOYALTEX_OUTPUT_PATH" \
+              --no-rasterize --quiet
+
+      - name: Verify installed version
+        env:
+          INSTALLED_VERSION: ${{ steps.convert.outputs.installed-version }}
+        shell: bash
+        run: |
+          test "$INSTALLED_VERSION" = "0.1.0"
+          echo "LoyalTex version: $INSTALLED_VERSION"
+
+      - name: Validate generated DOCX
+        shell: python
+        run: |
+          from pathlib import Path
+          from zipfile import ZipFile
+          from xml.etree import ElementTree
+
+          output = Path("action-smoke.docx")
+
+          assert output.is_file(), "DOCX output was not generated"
+          assert output.stat().st_size > 0, "DOCX output is empty"
+
+          with ZipFile(output) as docx:
+              assert docx.testzip() is None, "DOCX archive is corrupted"
+
+              names = set(docx.namelist())
+              assert "[Content_Types].xml" in names
+              assert "word/document.xml" in names
+
+              document = ElementTree.fromstring(
+                  docx.read("word/document.xml")
+              )
+
+          print("DOCX archive is valid.")
+          print("Word document XML is valid.")
+          print(f"Output size: {output.stat().st_size} bytes")
+
+      - name: Upload converted document
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: loyaltex-action-test-document
+          path: action-smoke.docx
+          retention-days: 7
