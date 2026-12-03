@@ -49,6 +49,7 @@ converting.
 
 ### GitHub
 
+[![Build Provenance](https://img.shields.io/github/actions/workflow/status/SwaragThaikkandi/loyaltex/provenance-verification.yml?branch=main&label=Build%20Provenance)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/provenance-verification.yml)
 [![Release](https://img.shields.io/github/v/release/SwaragThaikkandi/loyaltex)](https://github.com/SwaragThaikkandi/loyaltex/releases)
 [![Release downloads](https://img.shields.io/github/downloads/SwaragThaikkandi/loyaltex/total)](https://github.com/SwaragThaikkandi/loyaltex/releases)
 [![Pull requests](https://img.shields.io/github/issues-pr/SwaragThaikkandi/loyaltex)](https://github.com/SwaragThaikkandi/loyaltex/pulls)
