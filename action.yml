@@ -1,0 +1,45 @@
+name: "Setup LoyalTex"
+description: "Set up Python and install LoyalTex, the LaTeX-to-Word converter."
+author: "Swarag Thaikkandi"
+
+inputs:
+  python-version:
+    description: "Python version to configure on the runner."
+    required: false
+    default: "3.11"
+  loyaltex-version:
+    description: "LoyalTex version to install, or 'latest' for the newest PyPI release."
+    required: false
+    default: "0.1.0"
+
+outputs:
+  installed-version:
+    description: "The LoyalTex version installed by this action."
+    value: ${{ steps.install.outputs.version }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v7.1.0
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install LoyalTex
+      id: install
+      shell: bash
+      env:
+        LOYALTEX_VERSION: ${{ inputs.loyaltex-version }}
+      run: |
+        set -euo pipefail
+
+        python -m pip install --upgrade pip
+
+        if [[ "${LOYALTEX_VERSION}" == "latest" ]]; then
+          python -m pip install --upgrade loyaltex
+        else
+          python -m pip install "loyaltex==${LOYALTEX_VERSION}"
+        fi
+
+        INSTALLED_VERSION="$(python -c 'from importlib.metadata import version; print(version("loyaltex"))')"
+        echo "version=${INSTALLED_VERSION}" >> "${GITHUB_OUTPUT}"
