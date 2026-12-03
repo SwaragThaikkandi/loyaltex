@@ -64,6 +64,10 @@ converting.
 [![Discussions](https://img.shields.io/github/discussions/SwaragThaikkandi/loyaltex)](https://github.com/SwaragThaikkandi/loyaltex/discussions)
 [![Created](https://img.shields.io/github/created-at/SwaragThaikkandi/loyaltex?color=blue)](https://github.com/SwaragThaikkandi/loyaltex)
 
+### Github Actions
+
+[![Action Validation](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/action-validation.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/action-validation.yml)
+
 ### Community
 
 [![License: GPL-3.0](https://img.shields.io/github/license/SwaragThaikkandi/loyaltex)](LICENSE)
