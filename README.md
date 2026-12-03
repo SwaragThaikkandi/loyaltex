@@ -43,6 +43,7 @@ converting.
 [![OSSAR](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/ossar.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/ossar.yml)
 [![Dependency review](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/dependency-review.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/dependency-review.yml)
 [![Secret scanning](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/secrets-scan.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/secrets-scan.yml)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17442/badge)](https://www.bestpractices.dev/projects/17442)
 <!-- After registering the project at https://www.bestpractices.dev, add:
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/<ID>/badge)](https://www.bestpractices.dev/projects/<ID>) -->
 
