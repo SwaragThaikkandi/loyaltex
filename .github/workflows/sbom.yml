@@ -1,0 +1,215 @@
+name: SBOM Generation
+
+on:
+  # Run only after the existing release pipeline has built, attested, and
+  # published its wheel and source distribution.
+  workflow_run:
+    workflows: ["Release"]
+    types: [completed]
+
+  # Allow maintainers to regenerate SBOMs for a previously published release.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Package release tag (for example, v0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+  artifact-metadata: write
+
+jobs:
+  sbom:
+    name: Generate and attest release SBOMs
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Determine release tag
+        id: release
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_RUN_TAG: ${{ github.event.workflow_run.head_branch }}
+          MANUAL_TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ "$EVENT_NAME" == "workflow_run" ]]; then
+            TAG="$WORKFLOW_RUN_TAG"
+          else
+            TAG="$MANUAL_TAG"
+          fi
+
+          if [[ ! "$TAG" =~ ^v[0-9] ]]; then
+            echo "::error::Expected a version tag beginning with v (for example v0.1.0); got '$TAG'."
+            exit 1
+          fi
+
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "Preparing SBOMs for $TAG"
+
+      - name: Download release distributions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets work/unpacked/wheel sbom
+
+          gh release download "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --dir release-assets \
+            --pattern '*.whl' \
+            --pattern '*.tar.gz'
+
+          shopt -s nullglob
+          wheels=(release-assets/*.whl)
+          sdists=(release-assets/*.tar.gz)
+
+          if (( ${#wheels[@]} != 1 )); then
+            echo "::error::Expected exactly one wheel, found ${#wheels[@]}."
+            exit 1
+          fi
+          if (( ${#sdists[@]} != 1 )); then
+            echo "::error::Expected exactly one source distribution, found ${#sdists[@]}."
+            exit 1
+          fi
+
+          printf 'WHEEL=%s\n' "${wheels[0]}" >> "$GITHUB_ENV"
+          printf 'SDIST=%s\n' "${sdists[0]}" >> "$GITHUB_ENV"
+
+      - name: Verify release build provenance before inventorying assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          for artifact in "$WHEEL" "$SDIST"; do
+            echo "Verifying existing build provenance for $artifact"
+            gh attestation verify "$artifact" \
+              --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+              --source-ref "refs/tags/$TAG"
+          done
+
+      - name: Extract wheel metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m zipfile -e "$WHEEL" work/unpacked/wheel
+
+          if ! find work/unpacked/wheel -path '*/METADATA' -print -quit | grep -q .; then
+            echo "::error::The wheel does not contain Python distribution metadata."
+            exit 1
+          fi
+
+      - name: Generate SPDX SBOM
+        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        with:
+          path: work/unpacked/wheel
+          format: spdx-json
+          output-file: sbom/loyaltex-${{ steps.release.outputs.version }}.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Generate CycloneDX SBOM
+        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        with:
+          path: work/unpacked/wheel
+          format: cyclonedx-json
+          output-file: sbom/loyaltex-${{ steps.release.outputs.version }}.cdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Validate SBOM contents
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        shell: python
+        run: |
+          import json
+          from pathlib import Path
+
+          spdx_path = Path(f"sbom/loyaltex-{VERSION}.spdx.json")
+          cdx_path = Path(f"sbom/loyaltex-{VERSION}.cdx.json")
+
+          spdx = json.loads(spdx_path.read_text(encoding="utf-8"))
+          assert spdx.get("spdxVersion", "").startswith("SPDX-2."), "Invalid SPDX document"
+          spdx_packages = spdx.get("packages", [])
+          assert any(
+              p.get("name", "").casefold() == "loyaltex"
+              and p.get("versionInfo") == VERSION
+              for p in spdx_packages
+          ), "SPDX SBOM does not identify this LoyalTex release"
+
+          cdx = json.loads(cdx_path.read_text(encoding="utf-8"))
+          assert cdx.get("bomFormat") == "CycloneDX", "Invalid CycloneDX document"
+          cdx_components = list(cdx.get("components", []))
+          root_component = cdx.get("metadata", {}).get("component")
+          if root_component:
+              cdx_components.append(root_component)
+          assert any(
+              c.get("name", "").casefold() == "loyaltex"
+              and c.get("version") == VERSION
+              for c in cdx_components
+          ), "CycloneDX SBOM does not identify this LoyalTex release"
+
+          print(f"Validated {spdx_path}: {len(spdx_packages)} package(s)")
+          print(f"Validated {cdx_path}: {len(cdx_components)} component(s)")
+
+      - name: Attest both release SBOMs
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          # The wheel and sdist are two distribution forms of this same
+          # LoyalTex package version; both are bound to the package SBOM.
+          subject-path: release-assets/*
+          sbom-path: sbom/loyaltex-${{ steps.release.outputs.version }}.spdx.json
+
+      - name: Attest CycloneDX SBOM
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release-assets/*
+          sbom-path: sbom/loyaltex-${{ steps.release.outputs.version }}.cdx.json
+
+      - name: Attach SBOMs to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" sbom/*.json \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber
+
+          {
+            echo "## SBOM Generation"
+            echo
+            echo "Generated, validated, and attested SPDX and CycloneDX SBOMs for release **$TAG**."
+            echo
+            echo "- SPDX: loyaltex-${TAG#v}.spdx.json"
+            echo "- CycloneDX: loyaltex-${TAG#v}.cdx.json"
+            echo
+            echo "Both SBOMs are attached to the GitHub Release assets."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload SBOM workflow artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: loyaltex-sbom-${{ steps.release.outputs.version }}
+          path: sbom/*.json
+          if-no-files-found: error
+          retention-days: 90
