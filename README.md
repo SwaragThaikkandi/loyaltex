@@ -17,6 +17,7 @@ converting.
 [![Version](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2FSwaragThaikkandi%2Floyaltex%2Fmain%2Fpyproject.toml&query=%24.project.version&label=version)](pyproject.toml)
 [![Python](https://img.shields.io/python/required-version-toml?tomlFilePath=https%3A%2F%2Fraw.githubusercontent.com%2FSwaragThaikkandi%2Floyaltex%2Fmain%2Fpyproject.toml&logo=python&logoColor=FFE873)](pyproject.toml)
 [![Runtime dependencies: 0](https://img.shields.io/badge/runtime%20dependencies-0-brightgreen)](pyproject.toml)
+[![Performance](https://img.shields.io/github/actions/workflow/status/SwaragThaikkandi/loyaltex/performance.yml?branch=main&label=Performance)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/performance.yml)
 
 ### PyPI package information
 
@@ -64,6 +65,8 @@ converting.
 [![Contributors](https://img.shields.io/github/contributors/SwaragThaikkandi/loyaltex?color=blue)](https://github.com/SwaragThaikkandi/loyaltex/graphs/contributors)
 [![Discussions](https://img.shields.io/github/discussions/SwaragThaikkandi/loyaltex)](https://github.com/SwaragThaikkandi/loyaltex/discussions)
 [![Created](https://img.shields.io/github/created-at/SwaragThaikkandi/loyaltex?color=blue)](https://github.com/SwaragThaikkandi/loyaltex)
+[![Stale Management](https://img.shields.io/github/actions/workflow/status/SwaragThaikkandi/loyaltex/stale.yml?branch=main&label=Stale%20Management)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/stale.yml)
+[![SBOM Generation](https://img.shields.io/github/actions/workflow/status/SwaragThaikkandi/loyaltex/sbom.yml?branch=main&label=SBOM%20Generation)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/sbom.yml)
 
 ### Github Actions
 
