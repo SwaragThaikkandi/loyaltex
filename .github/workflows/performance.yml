@@ -1,0 +1,179 @@
+
+name: LoyalTex Performance
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "examples/paper.tex"
+      - "pyproject.toml"
+      - "constraints/security.txt"
+      - ".github/workflows/performance.yml"
+
+  pull_request:
+    paths:
+      - "src/**"
+      - "examples/paper.tex"
+      - "pyproject.toml"
+      - "constraints/security.txt"
+      - ".github/workflows/performance.yml"
+
+  schedule:
+    - cron: "23 4 * * 1"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: performance-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PIP_CONSTRAINT: constraints/security.txt
+  PERFORMANCE_BUDGET_SECONDS: "3.0"
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  benchmark:
+    name: Conversion performance benchmark
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install LoyalTex
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e .
+
+      - name: Run conversion benchmark
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import pathlib
+          import platform
+          import re
+          import statistics
+          import sys
+          import time
+
+          from loyaltex import convert_string
+
+          # Load the repository's example manuscript.
+          source_path = pathlib.Path("examples/paper.tex")
+          source = source_path.read_text(encoding="utf-8")
+
+          # Expand the document body while retaining the original preamble.
+          head, body = source.split(r"\begin{document}", 1)
+          body = body.replace(r"\end{document}", "")
+          body = re.sub(r"\x5clabel\{[^}]*\}", "", body)
+
+          repetitions = 40
+          expanded_source = (
+              head
+              + r"\begin{document}"
+              + body * repetitions
+              + r"\end{document}"
+          )
+
+          # One warm-up conversion avoids measuring initialisation overhead.
+          convert_string(expanded_source, base_dir="examples")
+
+          # Measure three independent conversions.
+          timings = []
+          result = None
+
+          for iteration in range(3):
+              start = time.perf_counter()
+              result = convert_string(
+                  expanded_source,
+                  base_dir="examples",
+              )
+              elapsed = time.perf_counter() - start
+              timings.append(elapsed)
+
+              print(
+                  f"Run {iteration + 1}: {elapsed:.3f} seconds"
+              )
+
+          median_seconds = statistics.median(timings)
+          budget_seconds = float(
+              os.environ["PERFORMANCE_BUDGET_SECONDS"]
+          )
+
+          report = {
+              "python_version": sys.version.split()[0],
+              "platform": platform.platform(),
+              "source_file": str(source_path),
+              "repetitions": repetitions,
+              "source_size_bytes": len(source.encode("utf-8")),
+              "expanded_size_bytes": len(
+                  expanded_source.encode("utf-8")
+              ),
+              "output_size_bytes": len(result.data),
+              "timings_seconds": timings,
+              "median_seconds": round(median_seconds, 4),
+              "budget_seconds": budget_seconds,
+              "passed": median_seconds < budget_seconds,
+          }
+
+          # Save machine-readable benchmark results.
+          output_dir = pathlib.Path("benchmark-results")
+          output_dir.mkdir(parents=True, exist_ok=True)
+
+          report_path = output_dir / "performance.json"
+          report_path.write_text(
+              json.dumps(report, indent=2) + "\n",
+              encoding="utf-8",
+          )
+
+          # Add a readable report to the GitHub Actions summary.
+          summary = f"""
+          ## LoyalTex Performance Benchmark
+
+          | Metric | Result |
+          |---|---:|
+          | Python | {report["python_version"]} |
+          | Expanded manuscript | {report["expanded_size_bytes"] / 1024:.1f} KiB |
+          | Generated DOCX | {report["output_size_bytes"] / 1024:.1f} KiB |
+          | Repetitions | {repetitions}x |
+          | Timed runs | {len(timings)} |
+          | Individual timings | {", ".join(f"{t:.3f}s" for t in timings)} |
+          | Median conversion time | **{median_seconds:.3f}s** |
+          | Performance budget | {budget_seconds:.2f}s |
+          | Result | {"PASS" if report["passed"] else "FAIL"} |
+
+          Detailed JSON report: `benchmark-results/performance.json`
+          """
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as file:
+                  file.write(summary)
+
+          print(json.dumps(report, indent=2))
+
+          if not report["passed"]:
+              raise SystemExit(
+                  f"Performance budget exceeded: "
+                  f"{median_seconds:.3f}s >= {budget_seconds:.3f}s"
+              )
+          PY
