@@ -60,6 +60,8 @@ jobs:
           Successful LaTeX-to-Word conversion.
           \end{document}
           EOF
+          mkdir -p "built in"
+          cp action-smoke.tex "built in/smoke.tex"
 
       - name: Run LoyalTex Action
         id: convert
@@ -74,17 +76,40 @@ jobs:
               --output "$LOYALTEX_OUTPUT_PATH" \
               --no-rasterize --quiet
 
-      - name: Verify installed version
+      - name: Run LoyalTex Action (built-in conversion, no command)
+        id: builtin
+        uses: ./
+        with:
+          loyaltex-version: ${{ matrix.loyaltex-version }}
+          working-directory: built in
+          input-path: smoke.tex
+          args: --strict --no-rasterize --quiet
+
+      - name: Built-in conversion without input-path must fail
+        id: no-input
+        continue-on-error: true
+        uses: ./
+        with:
+          loyaltex-version: ${{ matrix.loyaltex-version }}
+
+      - name: Verify installed version and outputs
         env:
           INSTALLED_VERSION: ${{ steps.convert.outputs.installed-version }}
           REQUESTED_VERSION: ${{ matrix.loyaltex-version }}
+          COMMAND_DOCX: ${{ steps.convert.outputs.docx }}
+          BUILTIN_DOCX: ${{ steps.builtin.outputs.docx }}
+          NO_INPUT_OUTCOME: ${{ steps.no-input.outcome }}
         shell: bash
         run: |
           expected="$REQUESTED_VERSION"
           if [ "$expected" = "action" ]; then
             expected=$(python -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
           fi
+          test "$BUILTIN_DOCX" = "smoke.docx"
+          test -f "built in/$BUILTIN_DOCX"
+          test "$NO_INPUT_OUTCOME" = "failure"
           test "$INSTALLED_VERSION" = "$expected"
+          test -z "$COMMAND_DOCX"
           echo "LoyalTex version: $INSTALLED_VERSION"
 
       - name: Validate generated DOCX
@@ -94,29 +119,31 @@ jobs:
           from zipfile import ZipFile
           from xml.etree import ElementTree
 
-          output = Path("action-smoke.docx")
+          outputs = [Path("action-smoke.docx"), Path("built in/smoke.docx")]
 
-          assert output.is_file(), "DOCX output was not generated"
-          assert output.stat().st_size > 0, "DOCX output is empty"
+          for output in outputs:
+              assert output.is_file(), f"{output}: DOCX output was not generated"
+              assert output.stat().st_size > 0, f"{output}: DOCX output is empty"
 
-          with ZipFile(output) as docx:
-              assert docx.testzip() is None, "DOCX archive is corrupted"
+              with ZipFile(output) as docx:
+                  assert docx.testzip() is None, f"{output}: DOCX archive is corrupted"
 
-              names = set(docx.namelist())
-              assert "[Content_Types].xml" in names
-              assert "word/document.xml" in names
+                  names = set(docx.namelist())
+                  assert "[Content_Types].xml" in names
+                  assert "word/document.xml" in names
 
-              document = ElementTree.fromstring(
-                  docx.read("word/document.xml")
-              )
+                  document = ElementTree.fromstring(
+                      docx.read("word/document.xml")
+                  )
 
-          print("DOCX archive is valid.")
-          print("Word document XML is valid.")
-          print(f"Output size: {output.stat().st_size} bytes")
+              print(f"{output}: valid DOCX archive and Word XML, {output.stat().st_size} bytes")
 
       - name: Upload converted document
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: loyaltex-action-test-document-${{ matrix.loyaltex-version }}
-          path: action-smoke.docx
+          path: |
+            action-smoke.docx
+            built in/smoke.docx
+          if-no-files-found: error
           retention-days: 7

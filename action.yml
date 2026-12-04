@@ -1,6 +1,6 @@
 
 name: "LoyalTex"
-description: "Set up LoyalTex and run a workflow-defined LaTeX-to-DOCX conversion or document-processing command."
+description: "Convert a LaTeX paper to a Word document (.docx) on the runner, with no cloud service, or run your own loyaltex command."
 author: "Swarag Thaikkandi"
 
 inputs:
@@ -15,21 +15,27 @@ inputs:
     default: "0.1.0"
 
   command:
-    description: "Required shell command or Python script invocation to execute after installing LoyalTex."
-    required: true
+    description: "Optional shell command to run after installing LoyalTex, instead of the built-in conversion. It runs in bash with LOYALTEX_INPUT_PATH, LOYALTEX_OUTPUT_PATH and LOYALTEX_VERSION set."
+    required: false
+    default: ""
+
+  args:
+    description: "Extra loyaltex options for the built-in conversion, for example '--strict --paper a4'. Split on whitespace and passed as arguments (no shell). Ignored when 'command' is set."
+    required: false
+    default: ""
 
   working-directory:
-    description: "Directory in which the command runs."
+    description: "Directory in which the conversion or command runs; input-path and output-path are relative to it."
     required: false
     default: "."
 
   input-path:
-    description: "Optional input file or directory, exposed as LOYALTEX_INPUT_PATH."
+    description: "The main .tex file. Required for the built-in conversion; exposed as LOYALTEX_INPUT_PATH to a custom command."
     required: false
     default: ""
 
   output-path:
-    description: "Optional output file or directory, exposed as LOYALTEX_OUTPUT_PATH."
+    description: "Where to write the .docx (default: next to the input, with a .docx extension). Exposed as LOYALTEX_OUTPUT_PATH to a custom command."
     required: false
     default: ""
 
@@ -37,6 +43,9 @@ outputs:
   installed-version:
     description: "The LoyalTex version installed by this action."
     value: ${{ steps.install.outputs.version }}
+  docx:
+    description: "Path of the Word document written by the built-in conversion, relative to working-directory (empty when 'command' is set)."
+    value: ${{ steps.run.outputs.docx }}
 
 runs:
   using: "composite"
@@ -75,26 +84,56 @@ runs:
         echo "version=${INSTALLED_VERSION}" >> "${GITHUB_OUTPUT}"
         echo "Installed LoyalTex ${INSTALLED_VERSION}"
 
-    - name: Run LoyalTex command
+    - name: Run LoyalTex
+      id: run
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
         LOYALTEX_COMMAND: ${{ inputs.command }}
+        LOYALTEX_ARGS: ${{ inputs.args }}
         LOYALTEX_INPUT_PATH: ${{ inputs.input-path }}
         LOYALTEX_OUTPUT_PATH: ${{ inputs.output-path }}
         LOYALTEX_VERSION: ${{ steps.install.outputs.version }}
       run: |
         set -euo pipefail
 
-        if [[ -z "${LOYALTEX_COMMAND//[[:space:]]/}" ]]; then
-          echo "::error::The 'command' input is required."
-          exit 1
-        fi
-
         if [[ -n "${LOYALTEX_INPUT_PATH}" && ! -e "${LOYALTEX_INPUT_PATH}" ]]; then
           echo "::error::Input path does not exist: ${LOYALTEX_INPUT_PATH}"
           exit 1
         fi
 
-        echo "Running LoyalTex workflow command..."
-        bash --noprofile --norc -euo pipefail -c "${LOYALTEX_COMMAND}"
+        if [[ -n "${LOYALTEX_COMMAND//[[:space:]]/}" ]]; then
+          echo "Running LoyalTex workflow command..."
+          bash --noprofile --norc -euo pipefail -c "${LOYALTEX_COMMAND}"
+          echo "docx=" >> "${GITHUB_OUTPUT}"
+          exit 0
+        fi
+
+        # Built-in conversion: input-path -> output-path.
+        if [[ -z "${LOYALTEX_INPUT_PATH}" ]]; then
+          echo "::error::Set 'input-path' to the .tex file to convert, or give a 'command'."
+          exit 1
+        fi
+        if [[ ! -f "${LOYALTEX_INPUT_PATH}" ]]; then
+          echo "::error::Input path is not a file: ${LOYALTEX_INPUT_PATH}"
+          exit 1
+        fi
+
+        output="${LOYALTEX_OUTPUT_PATH}"
+        if [[ -z "${output}" ]]; then
+          output="$(python -c 'import pathlib, sys; print(pathlib.Path(sys.argv[1]).with_suffix(".docx").as_posix())' "${LOYALTEX_INPUT_PATH}")"
+        fi
+        if [[ "${output}" == *$'\n'* ]]; then
+          echo "::error::output-path must not contain a line break."
+          exit 1
+        fi
+
+        # Split the options on whitespace, without globbing or any other shell expansion.
+        extra=()
+        set -f
+        read -r -d '' -a extra <<< "${LOYALTEX_ARGS}" || true
+        set +f
+
+        echo "Converting ${LOYALTEX_INPUT_PATH} -> ${output}"
+        loyaltex convert --output="${output}" ${extra[@]+"${extra[@]}"} -- "${LOYALTEX_INPUT_PATH}"
+        echo "docx=${output}" >> "${GITHUB_OUTPUT}"

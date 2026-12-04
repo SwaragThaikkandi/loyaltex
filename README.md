@@ -187,21 +187,29 @@ file on every push:
 - id: docx
   uses: SwaragThaikkandi/loyaltex@LoyalTeX-v1  # or pin the commit SHA
   with:
-    loyaltex-version: "0.1.0"  # exact PyPI version; "latest" also works
     input-path: paper/main.tex
-    output-path: main.docx
-    command: loyaltex convert "$LOYALTEX_INPUT_PATH" -o "$LOYALTEX_OUTPUT_PATH" --strict
+    output-path: main.docx          # optional: default is paper/main.docx
+    args: --strict --paper a4       # optional: any loyaltex convert options
 - uses: actions/upload-artifact@v4
   with:
     name: manuscript
-    path: main.docx
+    path: ${{ steps.docx.outputs.docx }}
 ```
 
-`command` runs in bash with `LOYALTEX_INPUT_PATH`, `LOYALTEX_OUTPUT_PATH` and
-`LOYALTEX_VERSION` set, and the step output `installed-version` says which loyaltex ran.
-`loyaltex-version: action` builds loyaltex from the action's own source instead of PyPI.
-The runner has no TeX, so for TikZ figures install it first (on Ubuntu:
-`sudo apt-get install texlive-pictures texlive-latex-extra poppler-utils`).
+| Input | Default | Meaning |
+|---|---|---|
+| `input-path` | | The main `.tex` file (needed unless you give `command`) |
+| `output-path` | input name + `.docx` | Where to write the Word document |
+| `args` | | Extra `loyaltex convert` options, split on spaces (no shell) |
+| `working-directory` | `.` | Folder the paths are relative to |
+| `loyaltex-version` | `0.1.0` | A PyPI version, `latest`, or `action` to build from the action's own source |
+| `python-version` | `3.11` | Python used to run loyaltex |
+| `command` | | Your own shell command instead of the built-in conversion |
+
+Outputs: `docx` (the path written by the built-in conversion) and `installed-version`.
+A custom `command` runs in bash with `LOYALTEX_INPUT_PATH`, `LOYALTEX_OUTPUT_PATH` and
+`LOYALTEX_VERSION` set. The runner has no TeX, so for TikZ figures install it first (on
+Ubuntu: `sudo apt-get install texlive-pictures texlive-latex-extra poppler-utils`).
 
 ## Citations and references
 
