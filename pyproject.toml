@@ -69,6 +69,7 @@ addopts = ["-ra", "--strict-markers", "--strict-config"]
 markers = [
   "network: test talks to the real NVD API (deselected by default in CI)",
   "word: test drives a local Microsoft Word install (Windows only)",
+  "tex: test compiles TikZ with a real LaTeX + poppler installation (skipped without one)",
 ]
 filterwarnings = ["error"]
 

@@ -100,6 +100,12 @@ def lint_docx(data: bytes) -> None:
     assert list(body)[-2].tag == W + "p", "document must not end with a table"
 
 
+@pytest.fixture(autouse=True)
+def _isolated_cache(tmp_path_factory, monkeypatch):
+    """Never let tests read or write the user's real NVD / TikZ cache."""
+    monkeypatch.setenv("LOYALTEX_CACHE_DIR", str(tmp_path_factory.mktemp("cache")))
+
+
 @pytest.fixture
 def make_docx():
     def _make(latex: str, bib: str | None = None, base_dir: str | Path = ".", **opts) -> Docx:

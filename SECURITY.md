@@ -31,7 +31,12 @@ from other people. The design goals are:
    `\includegraphics` and `\bibliography` resolve only inside the main document's folder
    tree unless `--allow-outside-files` is given. Embedded images must be real
    PNG/JPEG/GIF/BMP data (checked by magic bytes).
-3. **No code execution through crafted input.** loyaltex never evaluates TeX code. The
+3. **No code execution through crafted input.** loyaltex never evaluates TeX code itself;
+   TikZ pictures are the one place it asks *your* TeX installation to, and only after a
+   check that refuses shell commands (`\write18`), file writes, Lua and reads outside the
+   document folder. TeX then runs with shell escape disabled, `openin_any`/`openout_any`
+   set to paranoid (TeX Live), MiKTeX's package installer off, in an empty temporary
+   folder and with a timeout. Use `--no-tikz` for documents you do not trust. The
    only external programs it can start are `pdftoppm` and Ghostscript (for PDF/EPS
    figures), found on `PATH`, called with an argument list (never a shell), with a
    timeout, and Ghostscript with `-dSAFER`. Use `--no-rasterize` to disable this.

@@ -98,7 +98,14 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-      - run: pip install .
+      - name: Install TeX Live and poppler (TikZ figures are compiled locally)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends texlive-latex-base \
+            texlive-latex-recommended texlive-latex-extra texlive-pictures poppler-utils
+      - run: pip install -e ".[test]"
+      - name: TikZ tests with the real toolchain
+        run: pytest -m tex -o addopts="" -q
       - name: Convert (fails on any warning)
         run: loyaltex examples/paper.tex -o example-paper.docx --strict
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -16,6 +16,7 @@ Design notes
 
 from __future__ import annotations
 
+import hashlib
 import io
 import os
 import re
@@ -57,11 +58,13 @@ from ..model import (
     Table,
     Text,
     Theorem,
+    Tikz,
     TitleBlock,
 )
 from ..xmlutil import attr, esc, t_elem
 from . import parts
 from .images import RASTER_EXT, VECTOR_EXT, image_size, rasterize, sniff
+from .tikz import Rendered, TikzRenderer
 
 EMU_PER_TWIP = 635
 _PAPER = {
@@ -93,6 +96,9 @@ class WriterOptions:
     rasterize: bool = True
     page_numbers: bool = True
     created: str | None = None  # W3CDTF timestamp for docProps, None = omit (privacy)
+    tikz: bool = True  # compile TikZ pictures with the local TeX installation
+    tikz_engine: str | None = None  # pdflatex (default) | lualatex | xelatex
+    tikz_cache: bool = True  # reuse compiled pictures across runs
 
 
 @dataclass(slots=True)
@@ -149,7 +155,15 @@ class DocxWriter:
         if doc.twocolumn:
             self.text_w = (self.text_w - 720) // 2
         self.text_h = self.page_h - 2 * self.margin
-        self.stats = {"equations": 0, "citations": 0, "figures": 0, "tables": 0, "footnotes": 0}
+        self.stats = {
+            "equations": 0,
+            "citations": 0,
+            "figures": 0,
+            "tables": 0,
+            "footnotes": 0,
+            "tikz": 0,
+        }
+        self._tikz: dict[str, Rendered | None] = {}
         self._toc_bm: dict[int, str] = {}
         self._headings: list[Heading] = [b for b in doc.blocks if isinstance(b, Heading)]
         for i, h in enumerate(self._headings, start=1):
@@ -161,6 +175,7 @@ class DocxWriter:
     # ------------------------------------------------------------------
     def build(self) -> dict[str, bytes]:
         """Return the package as ``{part name: bytes}`` (ordered)."""
+        self._prepare_tikz()
         body = self.blocks(self.doc.blocks)
         if not body.endswith("</w:p>"):
             body += "<w:p/>"
@@ -407,6 +422,8 @@ class DocxWriter:
                 out.append(self.footnote(node))  # type: ignore[arg-type]
             elif t is LineBreak:
                 out.append("<w:r><w:br/></w:r>")
+            elif t is Tikz:
+                out.append(self.tikz(node))  # type: ignore[arg-type]
             elif t is Image:
                 out.append(self.image(node))  # type: ignore[arg-type]
             elif t is Anchor:
@@ -615,11 +632,7 @@ class DocxWriter:
             return self.run(f"[figure: {path.name}]", Style(italic=True))
         self.stats["figures"] += 1
         key = str(path) + ("#r" if suffix in VECTOR_EXT else "")
-        name = self._media_by_path.get(key)
-        if name is None:
-            name = f"image{len(self.media) + 1}.{'jpeg' if fmt == 'jpeg' else fmt}"
-            self.media[name] = data
-            self._media_by_path[key] = name
+        name = self._media_part(data, "jpeg" if fmt == "jpeg" else fmt, key)
         rid = self.rels[self.part].add("image", f"media/{name}")
         wpx, hpx, dx, dy = image_size(data)
         if wpx <= 0 or hpx <= 0:
@@ -650,21 +663,92 @@ class DocxWriter:
         if cx > max_w:
             cy = int(cy * max_w / cx)
             cx = max_w
+        return self._drawing(rid, cx, cy, name, img.alt or name)
+
+    def _drawing(
+        self, rid: str, cx: int, cy: int, name: str, alt: str, svg_rid: str | None = None
+    ) -> str:
+        """An inline picture; with *svg_rid* Word 2016+ shows the SVG, older Word the PNG."""
         self._docpr += 1
         did = self._docpr
-        alt = attr(img.alt or name)
+        ext = ""
+        if svg_rid:
+            ext = (
+                '<a:extLst><a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">'
+                '<asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" '
+                f'r:embed="{svg_rid}"/></a:ext></a:extLst>'
+            )
         return (
             '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">'
             f'<wp:extent cx="{cx}" cy="{cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>'
-            f'<wp:docPr id="{did}" name="Picture {did}" descr="{alt}"/>'
+            f'<wp:docPr id="{did}" name="Picture {did}" descr="{attr(alt)}"/>'
             '<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>'
             '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">'
             f'<pic:pic><pic:nvPicPr><pic:cNvPr id="0" name="{attr(name)}"/><pic:cNvPicPr/></pic:nvPicPr>'
-            f'<pic:blipFill><a:blip r:embed="{rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>'
+            f'<pic:blipFill><a:blip r:embed="{rid}">{ext}</a:blip>'
+            "<a:stretch><a:fillRect/></a:stretch></pic:blipFill>"
             f'<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm>'
             '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>'
             "</a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"
         )
+
+    def _media_part(self, data: bytes, ext: str, key: str) -> str:
+        name = self._media_by_path.get(key)
+        if name is None:
+            name = f"image{len(self.media) + 1}.{ext}"
+            self.media[name] = data
+            self._media_by_path[key] = name
+        return name
+
+    # -- TikZ ---------------------------------------------------------------
+    def _prepare_tikz(self) -> None:
+        """Compile every TikZ picture in the document up front, in parallel."""
+        sources = [t.source for t in _tikz_nodes(self.doc.blocks)]
+        if not sources:
+            return
+        if not self.opts.tikz:
+            self.warn(f"{len(sources)} TikZ figure(s) left out (TikZ rendering is turned off)")
+            return
+        cache = None
+        if self.opts.tikz_cache:
+            from ..security.nvd import default_cache_dir
+
+            cache = default_cache_dir() / "tikz"
+        renderer = TikzRenderer(
+            self.doc.base_dir,
+            self.doc.tikz_preamble,
+            engine=self.opts.tikz_engine,
+            cache_dir=cache,
+            allow_outside=self.doc.allow_outside,
+            warn=self.warn,
+        )
+        if not renderer.available:
+            self.warn(
+                f"{len(set(sources))} TikZ figure(s) not rendered: {renderer.why_unavailable()}"
+            )
+            return
+        self._tikz = renderer.render_many(sources)
+
+    def tikz(self, node: Tikz) -> str:
+        r = self._tikz.get(node.source)
+        if r is None:
+            return self.run("[TikZ figure not rendered]", Style(italic=True))
+        self.stats["figures"] += 1
+        self.stats["tikz"] += 1
+        key = "tikz:" + hashlib.sha256(node.source.encode("utf-8", "replace")).hexdigest()
+        png = self._media_part(r.png, "png", key + ".png")
+        rid = self.rels[self.part].add("image", f"media/{png}")
+        svg_rid = None
+        if r.svg is not None:
+            svg = self._media_part(r.svg, "svg", key + ".svg")
+            svg_rid = self.rels[self.part].add("image", f"media/{svg}")
+        cx = int(r.width_pt * 12700)
+        cy = int(r.height_pt * 12700)
+        max_w = self.text_w * EMU_PER_TWIP
+        if cx > max_w:
+            cy = int(cy * max_w / cx)
+            cx = max_w
+        return self._drawing(rid, cx, cy, png, "TikZ figure", svg_rid)
 
     # ------------------------------------------------------------------
     # blocks
@@ -1182,6 +1266,46 @@ class DocxWriter:
             f'<w:pgMar w:top="{m}" w:right="{m}" w:bottom="{m}" w:left="{m}" w:header="720" '
             f'w:footer="720" w:gutter="0"/>{cols}<w:docGrid w:linePitch="360"/></w:sectPr>'
         )
+
+
+def _tikz_nodes(blocks: list[Block]) -> list[Tikz]:
+    """Every Tikz inline anywhere in *blocks* (paragraphs, lists, tables, floats, notes)."""
+    found: list[Tikz] = []
+
+    def inl(items: list[Inline]) -> None:
+        for x in items:
+            if isinstance(x, Tikz):
+                found.append(x)
+            elif isinstance(x, Link):
+                inl(x.children)
+            elif isinstance(x, Footnote):
+                blk(x.blocks)
+
+    def blk(items: list[Block]) -> None:
+        for b in items:
+            if isinstance(b, (Paragraph, Heading)):
+                inl(b.inlines)
+            elif isinstance(b, ListBlock):
+                for it in b.items:
+                    inl(it.label or [])
+                    blk(it.blocks)
+            elif isinstance(b, Table):
+                for row in b.rows:
+                    for cell in row.cells:
+                        blk(cell.blocks)
+                if b.caption:
+                    inl(b.caption.inlines)
+            elif isinstance(b, Figure):
+                blk(b.blocks)
+                if b.caption:
+                    inl(b.caption.inlines)
+            elif isinstance(b, (Theorem, Abstract)):
+                blk(b.blocks)
+            elif isinstance(b, TitleBlock):
+                inl(b.title)
+
+    blk(blocks)
+    return found
 
 
 def _zip(pkg: dict[str, bytes], fh: BinaryIO | io.BytesIO) -> None:

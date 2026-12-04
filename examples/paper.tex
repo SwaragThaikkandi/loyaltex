@@ -5,6 +5,8 @@
 \usepackage{booktabs}
 \usepackage{hyperref}
 \usepackage[numbers]{natbib}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
 
 % --- user macros are expanded, inside and outside math ------------------
 \newcommand{\R}{\mathbb{R}}
@@ -50,6 +52,24 @@ numbers in this note are illustrative; see \url{https://github.com/SwaragThaikka
 for a full implementation.}
 
 \section{Method}\label{sec:method}
+The analysis pipeline is sketched in Figure~\ref{fig:pipeline}.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[node distance=1.1cm,
+      box/.style={draw, rounded corners, align=center, fill=blue!6, minimum height=1cm},
+      flow/.style={-Stealth, thick}]
+    \node[box] (series) {time series\\$u_1, \dots, u_N$};
+    \node[box, right=of series] (embed) {delay embedding\\$\mathbf{x}_i \in \mathbb{R}^m$};
+    \node[box, right=of embed] (rp) {recurrence\\matrix $R_{ij}$};
+    \node[box, right=of rp] (rqa) {RR, DET};
+    \draw[flow] (series) -- node[above] {$\tau, m$} (embed);
+    \draw[flow] (embed) -- node[above] {$\varepsilon$} (rp);
+    \draw[flow] (rp) -- (rqa);
+  \end{tikzpicture}
+  \caption{From a scalar time series to recurrence measures.}
+  \label{fig:pipeline}
+\end{figure}
 \subsection{Delay embedding}
 Given a scalar series $u_1, \dots, u_N$, the delay vectors are
 \begin{equation}\label{eq:embedding}

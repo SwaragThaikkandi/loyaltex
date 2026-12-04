@@ -91,6 +91,19 @@ def _parser() -> argparse.ArgumentParser:
         help="allow \\input/\\includegraphics/bib files outside the document folder",
     )
     c.add_argument(
+        "--no-tikz",
+        action="store_true",
+        help="do not compile TikZ pictures with the local TeX installation "
+        "(recommended for documents you do not trust)",
+    )
+    c.add_argument(
+        "--tikz-engine",
+        choices=["pdflatex", "lualatex", "xelatex"],
+        default=None,
+        help="LaTeX engine for TikZ pictures (default: the first one found, pdflatex first)",
+    )
+    c.add_argument("--no-tikz-cache", action="store_true", help="always recompile TikZ pictures")
+    c.add_argument(
         "--timestamp",
         action="store_true",
         help="write created/modified dates into the file (off for privacy)",
@@ -185,6 +198,9 @@ def _convert(args: argparse.Namespace) -> int:
         page_numbers=not args.no_page_numbers,
         allow_outside_files=args.allow_outside_files,
         timestamp=args.timestamp,
+        tikz=not args.no_tikz,
+        tikz_engine=args.tikz_engine,
+        tikz_cache=not args.no_tikz_cache,
     )
     try:
         result = convert(args.input, args.output, opts)
@@ -195,7 +211,9 @@ def _convert(args: argparse.Namespace) -> int:
         s = result.stats
         print(
             f"Wrote {result.output} in {result.seconds:.2f} s - "
-            f"{s['equations']} equations, {s['citations']} citations, {s['figures']} figures, "
+            f"{s['equations']} equations, {s['citations']} citations, {s['figures']} figures"
+            + (f" ({s['tikz']} TikZ)" if s.get("tikz") else "")
+            + ", "
             f"{s['tables']} tables, {s['footnotes']} footnotes."
         )
         if result.warnings:

@@ -43,6 +43,9 @@ class ConvertOptions:
     allow_outside_files: bool = False
     timestamp: bool = False
     today: _dt.date | None = None
+    tikz: bool = True  # compile TikZ pictures with the local TeX installation
+    tikz_engine: str | None = None  # pdflatex (default) | lualatex | xelatex
+    tikz_cache: bool = True
 
     def writer_options(self) -> WriterOptions:
         created = None
@@ -67,6 +70,9 @@ class ConvertOptions:
             rasterize=self.rasterize,
             page_numbers=self.page_numbers,
             created=created,
+            tikz=self.tikz,
+            tikz_engine=self.tikz_engine,
+            tikz_cache=self.tikz_cache,
         )
 
 

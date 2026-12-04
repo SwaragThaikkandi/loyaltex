@@ -109,6 +109,7 @@ document that behaves as if it had been written in Word.
 | `\footnote`, `\thanks` | Real Word footnotes |
 | `\tableofcontents` | A Word TOC field, pre-filled with clickable entries |
 | `figure` + `\includegraphics` | Embedded images (PNG/JPEG/GIF/BMP; PDF/EPS via local poppler/Ghostscript if installed) |
+| `tikzpicture`, `pgfplots`, `tikzcd`, `circuitikz`, `\tikz` | **Compiled by your own LaTeX** (TeX Live or MiKTeX) and embedded as crisp **SVG** with a PNG fallback; your preamble, libraries and colours apply; parallel and cached |
 | `tabular` with `booktabs`, `\multicolumn`, `\multirow`, `\hline`, `\cline` | Word tables with matching rules and merged cells |
 | `theorem`/`lemma`/`definition`/`proof` (`amsthm`) | Numbered theorem blocks, ∎ at the end of proofs |
 | `\newcommand`, `\def`, `\DeclareMathOperator`, `\newenvironment` | Expanded, in text and in math |
@@ -147,6 +148,19 @@ print(result.warnings)  # anything that could not be converted faithfully
 
 A complete example lives in [`examples/paper.tex`](examples/paper.tex); CI converts it on
 every commit and publishes the resulting `.docx` as a build artifact.
+
+### TikZ figures
+
+TikZ is a programming language, so loyaltex lets **your own TeX installation** draw the
+pictures: each `tikzpicture` (also pgfplots, `tikzcd`, `circuitikz` and inline `\tikz`) is
+compiled locally with your document's preamble, then embedded as SVG, which stays sharp at
+any zoom in Word 2016+, with a PNG fallback for older Word. Pictures compile in parallel
+and are cached, so converting again is instant. Without TeX installed you get a placeholder
+and a warning; `--tikz-engine lualatex` picks the engine and `--no-tikz` turns this off.
+
+Because TeX runs code, loyaltex refuses pictures that try to run commands, write files,
+use Lua or read files outside the document folder, and runs TeX with shell escape
+disabled. For documents you did not write, `--no-tikz` is the safest choice.
 
 ### Getting the LaTeX look
 
@@ -195,6 +209,8 @@ loyaltex was designed for unpublished work:
   byte-for-byte reproducible.
 * **Local tools only, safely.** PDF/EPS figures are rasterised only with programs already
   installed on your machine, called without a shell, and Ghostscript runs with `-dSAFER`.
+  TikZ pictures are compiled by your own TeX with shell escape off, paranoid file access,
+  a timeout and a pre-check that rejects shell, Lua, file writes and outside-folder reads.
 
 See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
 
@@ -273,7 +289,7 @@ converts in about 0.3 s. The weekly health check enforces a time budget so it st
 
 ## Limitations
 
-* TikZ/PGF pictures, `\usepackage`-specific macros that are not listed above and
+* Package-specific macros that are not listed above and
   user-defined commands with optional xparse arguments are not interpreted; unknown
   commands keep their text and are reported as warnings.
 * `biblatex` data files are read as BibTeX; exotic `biblatex` entry types fall back to

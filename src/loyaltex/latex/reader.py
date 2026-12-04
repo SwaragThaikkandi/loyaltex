@@ -54,6 +54,7 @@ from ..model import (
     TableRow,
     Text,
     Theorem,
+    Tikz,
     TitleBlock,
 )
 from .plain import to_plain
@@ -350,6 +351,100 @@ _URL_UNESC = re.compile(r"\\([%#&_~$])")
 _OPT_PREFIX = re.compile(r"^\s*(\[[^\]]*\])?\s*(\{[^}]*\})?\n?", re.S)
 
 
+TIKZ_ENVS = ("tikzpicture", "tikzcd", "circuitikz", "pgfpicture")
+_TIKZ_BEGIN = re.compile(r"\\begin\{(" + "|".join(TIKZ_ENVS) + r")\}")
+_TIKZ_CMD = re.compile(r"\\tikz(?![A-Za-z@])")
+
+
+def _commented(source: str, pos: int) -> bool:
+    """True if *pos* sits after an unescaped ``%`` on its line."""
+    line = source[source.rfind("\n", 0, pos) + 1 : pos]
+    return re.search(r"(?<!\\)%", line) is not None
+
+
+def _env_end(source: str, env: str, start: int) -> int:
+    """Index just past the ``\\end{env}`` that closes the environment opened before *start*."""
+    pattern = re.compile(r"\\(begin|end)\{" + re.escape(env) + r"\}")
+    depth = 1
+    for m in pattern.finditer(source, start):
+        if _commented(source, m.start()):
+            continue
+        depth += 1 if m.group(1) == "begin" else -1
+        if depth == 0:
+            return m.end()
+    return -1
+
+
+def _tikz_cmd_end(source: str, start: int) -> int:
+    """End of a ``\\tikz[opts]{...}`` or ``\\tikz[opts] path;`` starting after ``\\tikz``."""
+    i, n = start, len(source)
+    while i < n and source[i] in " \t\n":
+        i += 1
+    if i < n and source[i] == "[":
+        depth = 0
+        while i < n:
+            depth += {"[": 1, "]": -1}.get(source[i], 0)
+            i += 1
+            if depth == 0:
+                break
+        while i < n and source[i] in " \t\n":
+            i += 1
+    depth = 0
+    braced = i < n and source[i] == "{"
+    while i < n:
+        c = source[i]
+        if c == "\\":
+            i += 2
+            continue
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if braced and depth == 0:
+                return i + 1
+        elif c == ";" and depth == 0 and not braced:
+            return i + 1
+        i += 1
+    return -1
+
+
+def extract_tikz(source: str, replace: Callable[[str], str]) -> str:
+    """Replace every TikZ picture with ``replace(raw_source)``.
+
+    Handles the environments in :data:`TIKZ_ENVS` (nesting included) and the
+    ``\\tikz`` short form, and leaves commented-out pictures alone. The raw text is
+    kept byte-for-byte because it is compiled by TeX, not by loyaltex.
+    """
+    # cheap pre-check; note "\begin{tikzpicture}" contains "{tikz", not "\tikz"
+    if "tikz" not in source and "pgfpicture" not in source:
+        return source
+    out: list[str] = []
+    i = 0
+    while True:
+        m_env = _TIKZ_BEGIN.search(source, i)
+        m_cmd = _TIKZ_CMD.search(source, i)
+        hits = [h for h in (m_env, m_cmd) if h is not None]
+        if not hits:
+            break
+        m = min(hits, key=lambda h: h.start())
+        if _commented(source, m.start()):
+            out.append(source[i : m.end()])
+            i = m.end()
+            continue
+        end = (
+            _env_end(source, m.group(1), m.end()) if m is m_env else _tikz_cmd_end(source, m.end())
+        )
+        if end < 0:  # unterminated: leave it for the normal reader
+            out.append(source[i : m.end()])
+            i = m.end()
+            continue
+        out.append(source[i : m.start()])
+        out.append(replace(source[m.start() : end]))
+        i = end
+    out.append(source[i:])
+    return "".join(out)
+
+
 def _protect(source: str, store: list[str]) -> str:
     def keep(text: str) -> str:
         store.append(text)
@@ -380,6 +475,7 @@ def _protect(source: str, store: list[str]) -> str:
     source = _VERB_ENV_RE.sub(verb_env, source)
     source = _VERB_RE.sub(lambda m: f"\\lxverb{{{keep(m.group(2))}}}", source)
     source = _VERB_BRACE_RE.sub(lambda m: f"\\lxverb{{{keep(m.group(1))}}}", source)
+    source = extract_tikz(source, lambda raw: f"\\lxtikz{{{keep(raw)}}}")
 
     def url(m: re.Match[str]) -> str:
         raw = _URL_UNESC.sub(r"\1", m.group(2)).strip()
@@ -507,6 +603,7 @@ class LatexReader:
             base_dir=str(self.base_dir),
             graphics_paths=self.graphics_paths,
             allow_outside=self.allow_outside,
+            tikz_preamble=_raw_preamble(self.source),
             warnings=self.warnings,
         )
 
@@ -737,10 +834,37 @@ class LatexReader:
 
     def math_shift(self, delim: str, ts: TokenStream, b: Builder) -> None:
         if delim == "$$":
-            latex = self.collect_math(ts, MATH, "$$")
-            self.display(b, MathBlock([MathRow([latex])]))
+            self.display_math(b, self.collect_math(ts, MATH, "$$"))
         else:
-            b.add(Math(self.collect_math(ts, MATH, "$")))
+            self.inline_math(b, self.collect_math(ts, MATH, "$"))
+
+    def take_tikz(self, latex: str) -> tuple[list[Tikz], str]:
+        """Split TikZ pictures out of math (e.g. tikz-cd in ``\\[ \\]``): (pictures, rest)."""
+        found: list[Tikz] = []
+
+        def grab(m: re.Match[str]) -> str:
+            idx = int(m.group(1))
+            if 0 <= idx < len(self.raw):
+                found.append(Tikz(self.raw[idx]))
+            return " "
+
+        return found, _LXTIKZ.sub(grab, latex).strip()
+
+    def inline_math(self, b: Builder, latex: str) -> None:
+        pictures, rest = self.take_tikz(latex)
+        for pic in pictures:
+            b.add(pic)
+        if rest or not pictures:
+            b.add(Math(rest))
+
+    def display_math(self, b: Builder, latex: str) -> None:
+        pictures, rest = self.take_tikz(latex)
+        for pic in pictures:
+            b.block(Paragraph([pic], None, "center"))
+        if rest or not pictures:
+            self.display(b, MathBlock([MathRow([rest])]))
+        else:
+            b.cont = True
 
     @staticmethod
     def display(b: Builder, blk: Block) -> None:
@@ -759,6 +883,15 @@ class LatexReader:
             self.target = _Target(kind.lower(), number, cap.bookmarks, display=kind)
         cap.inlines = self.inlines(toks)
         return cap
+
+
+_LXTIKZ = re.compile(r"\\lxtikz\s*\{\s*(\d+)\s*\}")
+
+
+def _raw_preamble(source: str) -> str:
+    """Everything before ``\\begin{document}``, comments and all (empty for fragments)."""
+    idx = source.find("\\begin{document}")
+    return source[:idx] if idx >= 0 else ""
 
 
 def _walk_blocks(blocks: list[Block]) -> list[Block]:
@@ -1777,6 +1910,13 @@ def _lxverb(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> 
     b.text(r.raw[idx] if 0 <= idx < len(r.raw) else "", st.style.but(mono=True))
 
 
+@_h("lxtikz")
+def _lxtikz(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
+    idx = _parse_int(ts.read_arg(), -1)
+    if 0 <= idx < len(r.raw):
+        b.add(Tikz(r.raw[idx]))
+
+
 @_h("lxverbatim")
 def _lxverbatim(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
     idx = _parse_int(ts.read_arg(), -1)
@@ -1807,17 +1947,17 @@ def _lxhref(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> 
 
 @_h("ensuremath")
 def _ensuremath(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
-    b.add(Math(detokenize(r.expand_tokens(ts.read_arg()))))
+    r.inline_math(b, detokenize(r.expand_tokens(ts.read_arg())))
 
 
 @_h("(")
 def _inline_math(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
-    b.add(Math(r.collect_math(ts, CS, ")")))
+    r.inline_math(b, r.collect_math(ts, CS, ")"))
 
 
 @_h("[")
 def _display_math(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
-    r.display(b, MathBlock([MathRow([r.collect_math(ts, CS, "]")])]))
+    r.display_math(b, r.collect_math(ts, CS, "]"))
 
 
 @_h("SI", "qty", "si", "unit", "num", "ang", "SIrange", "numrange")
@@ -2180,8 +2320,16 @@ def _env_math(r: LatexReader, env: str, ts: TokenStream, b: Builder, st: _GS) ->
     body = r.expand_tokens(ts.read_env_body(env))
     numbered = not env.endswith("*") and base not in ("displaymath", "math")
     if base == "math":
-        b.add(Math(detokenize(body).strip()))
+        r.inline_math(b, detokenize(body).strip())
         return
+    if any(t.kind == CS and t.text == "lxtikz" for t in body):
+        pictures, rest = r.take_tikz(detokenize(body))
+        for pic in pictures:
+            b.block(Paragraph([pic], None, "center"))
+        if not rest:
+            b.cont = True
+            return
+        body = tokenize(rest)
     kind = {
         "align": "align",
         "alignat": "align",

@@ -35,7 +35,13 @@ def content_types(
         '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>',
         '<Default Extension="xml" ContentType="application/xml"/>',
     ]
-    types = {"png": "image/png", "jpeg": "image/jpeg", "gif": "image/gif", "bmp": "image/bmp"}
+    types = {
+        "png": "image/png",
+        "jpeg": "image/jpeg",
+        "gif": "image/gif",
+        "bmp": "image/bmp",
+        "svg": "image/svg+xml",
+    }
     for ext in sorted(media_exts):
         defaults.append(
             f'<Default Extension="{ext}" ContentType="{types.get(ext, "application/octet-stream")}"/>'

@@ -84,13 +84,20 @@ class Image:
 
 
 @dataclass(slots=True)
+class Tikz:
+    """A TikZ/PGF picture, kept as raw LaTeX and compiled by the writer with local TeX."""
+
+    source: str
+
+
+@dataclass(slots=True)
 class Anchor:
     """A bookmark target inside running text (e.g. ``\\label`` in an item)."""
 
     names: list[str]
 
 
-Inline = Text | Math | Cite | Ref | Link | Footnote | LineBreak | Image | Anchor
+Inline = Text | Math | Cite | Ref | Link | Footnote | LineBreak | Image | Tikz | Anchor
 
 # ---------------------------------------------------------------------------
 # Blocks
@@ -298,4 +305,5 @@ class Document:
     base_dir: str = "."
     graphics_paths: list[str] = field(default_factory=list)
     allow_outside: bool = False
+    tikz_preamble: str = ""  # raw preamble, so TikZ pictures compile with the user's setup
     warnings: list[str] = field(default_factory=list)

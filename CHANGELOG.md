@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- TikZ figures: `tikzpicture`, pgfplots, `tikzcd`, `circuitikz`, `pgfpicture` and inline
+  `\tikz` are compiled with the local TeX installation (sandboxed, in parallel, cached)
+  and embedded as SVG with a PNG fallback. TikZ inside display math (e.g. `tikzcd` in
+  `\[ \]`) becomes a centred figure. New options `--no-tikz`, `--tikz-engine`,
+  `--no-tikz-cache` (and `ConvertOptions.tikz*`).
+
 ## [0.1.0] - 2026-12-02
 
 ### Added
