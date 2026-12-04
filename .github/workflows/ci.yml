@@ -104,10 +104,31 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends texlive-latex-base \
             texlive-latex-recommended texlive-latex-extra texlive-pictures poppler-utils
       - run: pip install -e ".[test]"
+      # Job logs need a GitHub sign-in, annotations do not: both steps copy their
+      # failure lines into annotations so anyone can see why the job failed.
       - name: TikZ tests with the real toolchain
-        run: pytest -m tex -o addopts="" -q
+        run: |
+          set +e
+          pytest -m tex -o addopts="" -q -rfE --tb=short 2>&1 | tee tex-tests.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            grep -E '^(FAILED|ERROR) ' tex-tests.log | head -n 10 | while IFS= read -r line; do
+              echo "::error title=TikZ test with real TeX::${line//%/%25}"
+            done
+          fi
+          exit "$status"
       - name: Convert (fails on any warning)
-        run: loyaltex examples/paper.tex -o example-paper.docx --strict
+        run: |
+          set +e
+          loyaltex examples/paper.tex -o example-paper.docx --strict 2> convert.err
+          status=$?
+          cat convert.err >&2
+          if [ "$status" -ne 0 ]; then
+            head -n 10 convert.err | while IFS= read -r line; do
+              echo "::error title=Example paper conversion::${line//%/%25}"
+            done
+          fi
+          exit "$status"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: example-paper-docx

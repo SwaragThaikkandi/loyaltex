@@ -33,10 +33,14 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
-from .images import rasterize
+from .images import image_size, rasterize
 
-RENDERER_VERSION = "1"
+RENDERER_VERSION = "2"  # bump to invalidate cached renders
+RASTER_DPI = 300
 ENGINES = ("pdflatex", "lualatex", "xelatex")
+# Name of the generated source: unusual on purpose, because the document folder is
+# on TeX's search path and a file there must never stand in for the figure.
+JOB_NAME = "loyaltex-tikz-figure"
 
 _DANGEROUS = re.compile(
     r"\\(?:write18|immediate\s*\\write|openout|newwrite|directlua|luaexec|luadirect|"
@@ -194,13 +198,23 @@ def unsafe_reason(text: str, allow_outside: bool = False) -> str | None:
     return None
 
 
-def pdf_size(pdf: bytes) -> tuple[float, float]:
-    """Width and height in points of the first page of a (standalone) PDF."""
+def pdf_size(pdf: bytes) -> tuple[float, float] | None:
+    """Width and height in points of the first page of a (standalone) PDF.
+
+    None when the MediaBox is not readable: TeX Live's pdfTeX keeps page objects in
+    compressed object streams by default, so callers measure the rendered PNG then.
+    """
     m = _MEDIABOX.search(pdf)
     if not m:
-        return (200.0, 100.0)
+        return None
     x0, y0, x1, y1 = (float(v) for v in m.groups())
     return (abs(x1 - x0), abs(y1 - y0))
+
+
+def png_points(png: bytes, dpi: float = RASTER_DPI) -> tuple[float, float] | None:
+    """Size in points of a PNG rendered at *dpi*, or None if it cannot be read."""
+    w, h, _, _ = image_size(png)
+    return (w * 72 / dpi, h * 72 / dpi) if w > 0 and h > 0 else None
 
 
 # ---------------------------------------------------------------------------
@@ -302,7 +316,9 @@ class TikzRenderer:
         env = dict(os.environ)
         env["openout_any"] = "p"  # TeX Live: writes only below the working folder
         env["openin_any"] = "p"  # TeX Live: no absolute paths or ".." when reading
-        env["TEXINPUTS"] = self.base_dir + os.pathsep + env.get("TEXINPUTS", "")
+        # The working folder comes first, so a file of the same name in the document
+        # folder can never stand in for the generated figure source.
+        env["TEXINPUTS"] = os.pathsep.join((".", self.base_dir, env.get("TEXINPUTS", "")))
         return env
 
     # -- rendering ----------------------------------------------------------
@@ -360,24 +376,24 @@ class TikzRenderer:
         preambles = [self._full] if self._full == self._minimal else [self._full, self._minimal]
         for pre in preambles:
             with tempfile.TemporaryDirectory(prefix="loyaltex-tikz-") as tmp:
-                tex = Path(tmp) / "figure.tex"
+                tex = Path(tmp) / f"{JOB_NAME}.tex"
                 tex.write_text(standalone_document(pre, source), encoding="utf-8")
                 ok = self._run(self.command(tex.name), tmp, self.environment(), self.timeout)
-                pdf = Path(tmp) / "figure.pdf"
+                pdf = tex.with_suffix(".pdf")
                 if not (ok and pdf.is_file()):
-                    error = error or _tex_error(Path(tmp) / "figure.log")
+                    error = error or _tex_error(tex.with_suffix(".log"))
                     continue
-                png = rasterize(pdf, dpi=300, timeout=self.timeout)
+                png = rasterize(pdf, dpi=RASTER_DPI, timeout=self.timeout)
                 if png is None:
                     error = "the compiled PDF could not be rasterised"
                     continue
                 svg = None
                 if self.svg_tool:
-                    svg_path = Path(tmp) / "figure.svg"
+                    svg_path = tex.with_suffix(".svg")
                     cmd = [self.svg_tool, "-svg", pdf.name, svg_path.name]
                     if self._run(cmd, tmp, dict(os.environ), self.timeout) and svg_path.is_file():
                         svg = svg_path.read_bytes()
-                w, h = pdf_size(pdf.read_bytes())
+                w, h = pdf_size(pdf.read_bytes()) or png_points(png) or (200.0, 100.0)
                 result = Rendered(png, svg, w, h)
                 self._store(key, result)
                 return result

@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import types
 from pathlib import Path
@@ -158,7 +159,10 @@ def test_unsafe_reason(text, outside, bad):
 
 def test_pdf_size_and_tex_error(tmp_path):
     assert tz.pdf_size(FAKE_PDF) == (144.5, 72.25)
-    assert tz.pdf_size(b"%PDF no box") == (200.0, 100.0)
+    assert tz.pdf_size(b"%PDF no box") is None  # e.g. page objects in object streams
+    png_625px = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + (625).to_bytes(4, "big") * 2
+    assert tz.png_points(png_625px) == (150.0, 150.0)
+    assert tz.png_points(PNG) is None
     log = tmp_path / "figure.log"
     log.write_text("This is TeX\n! Undefined control sequence.\nl.3 \\foo\n", encoding="utf-8")
     assert tz._tex_error(log) == "Undefined control sequence. (l.3 \\foo)"
@@ -185,17 +189,18 @@ class FakeTeX:
     def __call__(self, cmd, cwd, env, timeout):
         self.calls.append(cmd)
         out = Path(cwd)
+        job = Path(cmd[-1]).stem
         if "-svg" in cmd:
             if self.write_svg:
                 (out / cmd[-1]).write_bytes(SVG)
             return self.write_svg
         if self.fail_engine:
             self.fail_engine -= 1
-            (out / "figure.log").write_text(
+            (out / f"{job}.log").write_text(
                 "! LaTeX Error: File `x.sty' not found.\n", encoding="utf-8"
             )
             return False
-        (out / "figure.pdf").write_bytes(FAKE_PDF)
+        (out / f"{job}.pdf").write_bytes(FAKE_PDF)
         return True
 
 
@@ -235,10 +240,34 @@ def test_renderer_compiles_caches_and_runs_in_parallel(toolchain, tmp_path):
     assert again.render("\\tikz\\draw (0,0);") == res and len(fake.calls) == before  # cached
     env = r.environment()
     assert env["openin_any"] == "p" and env["openout_any"] == "p"
-    assert env["TEXINPUTS"].startswith(str(tmp_path.resolve()))
+    assert env["TEXINPUTS"].split(os.pathsep)[:2] == [".", str(tmp_path.resolve())]
+    assert engine_cmds[0][-1] == tz.JOB_NAME + ".tex"
     assert not warns and r.render_many([]) == {}
     single = tz.TikzRenderer(tmp_path, "", runner=FakeTeX(), jobs=1)
     assert single.render_many(["\\tikz\\x;", "\\tikz\\y;"]).keys() == {"\\tikz\\x;", "\\tikz\\y;"}
+
+
+class ObjectStreamTeX(FakeTeX):
+    """Like TeX Live's pdfTeX: the page dictionary (and its MediaBox) is compressed."""
+
+    def __call__(self, cmd, cwd, env, timeout):
+        ok = super().__call__(cmd, cwd, env, timeout)
+        pdf = Path(cwd) / (Path(cmd[-1]).stem + ".pdf")
+        if "-svg" not in cmd and pdf.is_file():
+            pdf.write_bytes(b"%PDF-1.5\n1 0 obj << /Type /ObjStm /N 3 >> stream ... endstream\n")
+        return ok
+
+
+def test_renderer_sizes_from_png_when_mediabox_is_hidden(toolchain, monkeypatch, tmp_path):
+    png = (
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + (625).to_bytes(4, "big") + (125).to_bytes(4, "big")
+    )
+    monkeypatch.setattr(tz, "rasterize", lambda pdf, dpi=300, timeout=60: png)
+    res = tz.TikzRenderer(tmp_path, runner=ObjectStreamTeX()).render("\\tikz\\draw (0,0);")
+    assert res is not None and (res.width_pt, res.height_pt) == (150.0, 30.0)
+    monkeypatch.setattr(tz, "rasterize", lambda pdf, dpi=300, timeout=60: PNG)  # unreadable
+    res = tz.TikzRenderer(tmp_path, runner=ObjectStreamTeX()).render("\\tikz\\fill (0,0);")
+    assert res is not None and (res.width_pt, res.height_pt) == (200.0, 100.0)
 
 
 def test_renderer_falls_back_to_minimal_preamble_and_reports_errors(toolchain, tmp_path):
@@ -459,4 +488,4 @@ def test_real_tikz_document(tmp_path):
 \end{document}"""
     res = convert_string(src, base_dir=tmp_path, options=ConvertOptions(tikz_cache=False))
     lint_docx(res.data)
-    assert res.stats["tikz"] == 2 and not res.warnings
+    assert res.stats["tikz"] == 2 and not res.warnings, res.warnings
