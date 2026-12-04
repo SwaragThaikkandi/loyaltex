@@ -12,6 +12,13 @@ All notable changes to this project are documented here. The format follows
   and embedded as SVG with a PNG fallback. TikZ inside display math (e.g. `tikzcd` in
   `\[ \]`) becomes a centred figure. New options `--no-tikz`, `--tikz-engine`,
   `--no-tikz-cache` (and `ConvertOptions.tikz*`).
+- GitHub Action: `loyaltex-version: action` installs loyaltex from the action's own
+  source, and the validation workflow now tests both that and the PyPI release. The
+  README documents how to use the action.
+
+### Changed
+- The release workflow only runs for package version tags (`v1.2.3`, `v1.2.3rc1`), so a
+  moving action tag such as `v1` can never start a PyPI release.
 
 ## [0.1.0] - 2026-12-02
 

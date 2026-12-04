@@ -10,7 +10,7 @@ inputs:
     default: "3.11"
 
   loyaltex-version:
-    description: "LoyalTex version to install. Use an exact PyPI version for reproducible builds, or 'latest' for the newest release."
+    description: "LoyalTex version to install. Use an exact PyPI version for reproducible builds, 'latest' for the newest release, or 'action' to build the package from this action's own source (the ref in `uses:`)."
     required: false
     default: "0.1.0"
 
@@ -61,6 +61,9 @@ runs:
 
         if [[ "${LOYALTEX_VERSION}" == "latest" ]]; then
           python -m pip install --disable-pip-version-check --no-input --upgrade loyaltex
+        elif [[ "${LOYALTEX_VERSION}" == "action" ]]; then
+          # The package source that ships with this action ref (tests unreleased code).
+          python -m pip install --disable-pip-version-check --no-input "${GITHUB_ACTION_PATH}"
         else
           python -m pip install --disable-pip-version-check --no-input "loyaltex==${LOYALTEX_VERSION}"
         fi

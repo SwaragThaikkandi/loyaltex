@@ -177,6 +177,32 @@ Word (add a section, move a figure), select all (Ctrl+A) and press **F9** to let
 renumber cross-references, captions and the table of contents. Page references
 (`\pageref`) and TOC page numbers are filled in on that first F9.
 
+### In GitHub Actions
+
+The repository is also a GitHub Action, so a paper kept in Git can be turned into a Word
+file on every push:
+
+```yaml
+- uses: actions/checkout@v4
+- id: docx
+  uses: SwaragThaikkandi/loyaltex@LoyalTeX-v1  # or pin the commit SHA
+  with:
+    loyaltex-version: "0.1.0"  # exact PyPI version; "latest" also works
+    input-path: paper/main.tex
+    output-path: main.docx
+    command: loyaltex convert "$LOYALTEX_INPUT_PATH" -o "$LOYALTEX_OUTPUT_PATH" --strict
+- uses: actions/upload-artifact@v4
+  with:
+    name: manuscript
+    path: main.docx
+```
+
+`command` runs in bash with `LOYALTEX_INPUT_PATH`, `LOYALTEX_OUTPUT_PATH` and
+`LOYALTEX_VERSION` set, and the step output `installed-version` says which loyaltex ran.
+`loyaltex-version: action` builds loyaltex from the action's own source instead of PyPI.
+The runner has no TeX, so for TikZ figures install it first (on Ubuntu:
+`sudo apt-get install texlive-pictures texlive-latex-extra poppler-utils`).
+
 ## Citations and references
 
 * The citation style is detected from `\bibliographystyle`, `natbib` options or the
