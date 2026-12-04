@@ -3,6 +3,7 @@ import re
 import struct
 import zipfile
 import zlib
+from urllib.parse import urlparse
 
 import docx as python_docx
 import pytest
@@ -108,7 +109,9 @@ and \cite{b2}.\footnote{nested}} See \autoref{s1}, Eq.~\eqref{e1}, \cref{e1},
     assert any("undefined label 'nope'" in w for w in d.warnings)
     fn = d.part("word/footnotes.xml")
     assert "<w:footnoteRef/>" in fn and "<w:t>nested</w:t>" in fn and "bib_b2" in fn
-    assert "x.org" in d.part("word/_rels/footnotes.xml.rels")
+    footnote_rels = d.part("word/_rels/footnotes.xml.rels")
+    footnote_targets = re.findall(r'Target="([^"]+)"', footnote_rels)
+    assert any(urlparse(t).hostname == "x.org" for t in footnote_targets)
     assert "customXml/item1.xml" in d.zip.namelist()
     assert "<b:Tag>a1</b:Tag>" in d.part("customXml/item1.xml")
     assert '<w:vertAlign w:val="superscript"/>' in doc_xml and "<w:smallCaps/>" in doc_xml
