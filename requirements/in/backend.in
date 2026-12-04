@@ -1,0 +1,5 @@
+# Regenerate ../backend.txt with: python scripts/lock_requirements.py
+# The build backend, so `pip install --no-deps --no-build-isolation -e .` builds the
+# package with a hash-pinned hatchling instead of fetching an unpinned one.
+hatchling>=1.27
+editables>=0.5  # hatchling needs it for editable installs

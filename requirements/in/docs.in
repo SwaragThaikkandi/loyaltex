@@ -1,0 +1,4 @@
+# API documentation site.
+# Regenerate ../docs.txt with: python scripts/lock_requirements.py
+-r backend.in
+pdoc>=15

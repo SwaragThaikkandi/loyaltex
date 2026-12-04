@@ -1,11 +1,15 @@
 name: SBOM Generation
 
 on:
-  # Run only after the existing release pipeline has built, attested, and
-  # published its wheel and source distribution.
-  workflow_run:
-    workflows: ["Release"]
-    types: [completed]
+  # Called by release.yml once the GitHub release exists. A reusable workflow rather
+  # than a workflow_run trigger: workflow_run matches any workflow *named* Release, which
+  # a fork's pull request could add, and would then run this with write permissions.
+  workflow_call:
+    inputs:
+      tag:
+        description: "Package release tag (for example, v0.1.0)"
+        required: true
+        type: string
 
   # Allow maintainers to regenerate SBOMs for a previously published release.
   workflow_dispatch:
@@ -16,18 +20,17 @@ on:
         type: string
 
 permissions:
-  contents: write
-  id-token: write
-  attestations: write
-  artifact-metadata: write
+  contents: read
 
 jobs:
   sbom:
     name: Generate and attest release SBOMs
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # attach the SBOMs to the GitHub release
+      id-token: write # sign the attestations
+      attestations: write
+      artifact-metadata: write
 
     steps:
       - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
@@ -37,20 +40,12 @@ jobs:
       - name: Determine release tag
         id: release
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          WORKFLOW_RUN_TAG: ${{ github.event.workflow_run.head_branch }}
-          MANUAL_TAG: ${{ inputs.tag }}
+          TAG: ${{ inputs.tag }}
         shell: bash
         run: |
           set -euo pipefail
 
-          if [[ "$EVENT_NAME" == "workflow_run" ]]; then
-            TAG="$WORKFLOW_RUN_TAG"
-          else
-            TAG="$MANUAL_TAG"
-          fi
-
-          if [[ ! "$TAG" =~ ^v[0-9] ]]; then
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+[A-Za-z0-9.]*$ ]]; then
             echo "::error::Expected a version tag beginning with v (for example v0.1.0); got '$TAG'."
             exit 1
           fi
@@ -60,6 +55,7 @@ jobs:
           echo "Preparing SBOMs for $TAG"
 
       - name: Download release distributions
+        id: assets
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release.outputs.tag }}
@@ -87,13 +83,16 @@ jobs:
             exit 1
           fi
 
-          printf 'WHEEL=%s\n' "${wheels[0]}" >> "$GITHUB_ENV"
-          printf 'SDIST=%s\n' "${sdists[0]}" >> "$GITHUB_ENV"
+          # Step outputs, not GITHUB_ENV: nothing downloaded can set variables for later steps.
+          printf 'wheel=%s\n' "${wheels[0]}" >> "$GITHUB_OUTPUT"
+          printf 'sdist=%s\n' "${sdists[0]}" >> "$GITHUB_OUTPUT"
 
       - name: Verify release build provenance before inventorying assets
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release.outputs.tag }}
+          WHEEL: ${{ steps.assets.outputs.wheel }}
+          SDIST: ${{ steps.assets.outputs.sdist }}
         shell: bash
         run: |
           set -euo pipefail
@@ -107,6 +106,8 @@ jobs:
           done
 
       - name: Extract wheel metadata
+        env:
+          WHEEL: ${{ steps.assets.outputs.wheel }}
         shell: bash
         run: |
           set -euo pipefail

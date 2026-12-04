@@ -1,0 +1,6 @@
+# Linters, type checker and Bandit (CI lint job, Bandit workflow).
+# Regenerate ../lint.txt with: python scripts/lock_requirements.py
+-r backend.in
+ruff>=0.8
+mypy>=1.13
+bandit[sarif]>=1.8

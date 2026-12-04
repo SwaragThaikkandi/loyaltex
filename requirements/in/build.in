@@ -1,0 +1,5 @@
+# Building and checking the distributions (CI build job, release workflow).
+# Regenerate ../build.txt with: python scripts/lock_requirements.py
+-r backend.in
+build>=1.2
+twine>=6

@@ -65,7 +65,7 @@ jobs:
 
       - name: Run LoyalTex Action
         id: convert
-        uses: ./
+        uses: $/
         with:
           python-version: "3.11"
           loyaltex-version: ${{ matrix.loyaltex-version }}
@@ -78,7 +78,7 @@ jobs:
 
       - name: Run LoyalTex Action (built-in conversion, no command)
         id: builtin
-        uses: ./
+        uses: $/
         with:
           loyaltex-version: ${{ matrix.loyaltex-version }}
           working-directory: built in
@@ -88,7 +88,7 @@ jobs:
       - name: Built-in conversion without input-path must fail
         id: no-input
         continue-on-error: true
-        uses: ./
+        uses: $/
         with:
           loyaltex-version: ${{ matrix.loyaltex-version }}
 

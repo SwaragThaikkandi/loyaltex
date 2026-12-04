@@ -1,0 +1,5 @@
+# Current pip and setuptools for the runtime NVD audit, which reports what a user who
+# keeps their packaging tools up to date would run.
+# Regenerate ../packaging.txt with: python scripts/lock_requirements.py
+pip
+setuptools

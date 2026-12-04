@@ -2,9 +2,15 @@
 name: Build Provenance Verification
 
 on:
-  workflow_run:
-    workflows: ["Release"]
-    types: [completed]
+  # Called by release.yml once the GitHub release exists. A reusable workflow rather
+  # than a workflow_run trigger: workflow_run matches any workflow *named* Release, which
+  # a fork's pull request could add, and would then run this with write permissions.
+  workflow_call:
+    inputs:
+      tag:
+        description: "Release tag, e.g. v0.1.0"
+        required: true
+        type: string
 
   workflow_dispatch:
     inputs:
@@ -20,29 +26,18 @@ permissions:
 jobs:
   verify:
     name: Verify release provenance
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
 
     steps:
       - name: Determine release tag
         id: release
         env:
-          EVENT: ${{ github.event_name }}
-          RUN_TAG: ${{ github.event.workflow_run.head_branch }}
-          INPUT_TAG: ${{ inputs.tag }}
+          TAG: ${{ inputs.tag }}
         shell: bash
         run: |
           set -euo pipefail
 
-          if [[ "$EVENT" == "workflow_run" ]]; then
-            TAG="$RUN_TAG"
-          else
-            TAG="$INPUT_TAG"
-          fi
-
-          if [[ ! "$TAG" =~ ^v[0-9] ]]; then
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+[A-Za-z0-9.]*$ ]]; then
             echo "::error::Invalid release tag: $TAG"
             exit 1
           fi

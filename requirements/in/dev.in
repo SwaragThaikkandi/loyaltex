@@ -1,0 +1,8 @@
+# Every development tool at once: the dev-environment audits and the canary job.
+# Regenerate ../dev.txt with: python scripts/lock_requirements.py
+-r test.in
+-r lint.in
+-r docs.in
+-r build.in
+pre-commit>=4
+pip-audit>=2.7
