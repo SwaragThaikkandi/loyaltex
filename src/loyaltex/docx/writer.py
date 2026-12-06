@@ -523,11 +523,14 @@ class DocxWriter:
             )
         if url.lower().startswith("doi:"):
             url = "https://doi.org/" + url[4:]
-        if not _SAFE_URL.match(url) and not url.startswith("www."):
+        safe = _SAFE_URL.match(url)
+        if not safe and not url.startswith("www."):
             self.warn(f"link target '{url}' is not a web or e-mail address; kept as text")
             return inner
         if url.startswith("www."):
             url = "https://" + url
+        elif safe:  # schemes are case-insensitive: write the canonical lower case (RFC 3986)
+            url = safe.group(1).lower() + url[safe.end(1) :]
         rid = self.rels[self.part].add("hyperlink", url, external=True)
         return f'<w:hyperlink r:id="{rid}" w:history="1">{inner}</w:hyperlink>'
 
@@ -561,7 +564,10 @@ class DocxWriter:
         exts = ["", ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".pdf", ".eps"]
         for d in dirs:
             for ext in exts:
-                p = (d / (name + ext)).resolve()
+                try:
+                    p = (d / (name + ext)).resolve()
+                except (OSError, ValueError):  # e.g. a NUL byte: no file has this name
+                    continue
                 if not self.doc.allow_outside:
                     try:
                         p.relative_to(base.resolve())

@@ -806,7 +806,10 @@ class LatexReader:
         """Find a local file relative to the document, refusing to escape its folder."""
         candidates = [name] + [name + e for e in exts if not name.endswith(e)]
         for cand in candidates:
-            p = (self.base_dir / cand).resolve()
+            try:
+                p = (self.base_dir / cand).resolve()
+            except (OSError, ValueError):  # e.g. a NUL byte: no file has this name
+                return None
             if not self.allow_outside and not _is_within(p, self.base_dir):
                 self.warn(
                     f"refused to read '{name}': outside the document folder "

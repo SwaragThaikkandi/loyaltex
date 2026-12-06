@@ -344,3 +344,34 @@ def test_labels_in_blocks_a_heading_drops_keep_their_target(make_docx):
     for key in ("it", "cap"):
         assert f'w:anchor="ref_{key}"' in d.document
         assert f'w:name="ref_{key}"' in d.document
+
+
+def test_link_schemes_are_written_in_lower_case(make_docx):
+    # Found by fuzzing: "hTtps://" passed the case-insensitive scheme check but was
+    # written as given; URL schemes are case-insensitive and canonically lower case.
+    d = make_docx(r"\href{hTtps://example.org/A}{a} \href{MAILTO:x@y.z}{m} \url{HTTP://q.org}")
+    rels = ET.fromstring(d.part("word/_rels/document.xml.rels"))
+    targets = {rel.get("Target") for rel in rels if rel.get("TargetMode") == "External"}
+    assert targets == {"https://example.org/A", "mailto:x@y.z", "http://q.org"}
+
+
+def test_file_names_no_file_can_have(make_docx, monkeypatch):
+    # Found by fuzzing on Linux, where Path.resolve raises ValueError for a NUL byte
+    # (Windows just finds no file); make resolve behave that way on every OS.
+    from pathlib import Path
+
+    real = Path.resolve
+
+    def linux_resolve(self, strict=False):
+        if "\x00" in str(self):
+            raise ValueError("lstat: embedded null character in path")
+        return real(self, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", linux_resolve)
+    nul = "\x00"
+    d = make_docx(
+        rf"\input{{a{nul}b}} \includegraphics{{f{nul}g}} \cite{{k}}\bibliography{{r{nul}f}}"
+    )
+    assert "could not find input file 'a\x00b'" in d.warnings
+    assert "figure file 'f\x00g' not found" in d.warnings
+    assert "bibliography file 'r\x00f.bib' not found" in d.warnings
