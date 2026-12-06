@@ -359,7 +359,7 @@ class TikzRenderer:
                 json.dumps({"w": r.width_pt, "h": r.height_pt}), encoding="utf-8"
             )
         except OSError:
-            pass
+            pass  # the cache only saves time; a read-only cache folder must not lose the figure
 
     def render(self, source: str) -> Rendered | None:
         reason = unsafe_reason(source, self.allow_outside) or unsafe_reason(

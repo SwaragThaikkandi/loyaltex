@@ -431,7 +431,7 @@ def fetch_cves(
             if offline or now() - float(cached.get("fetched", 0)) < ttl:
                 return list(cached.get("vulnerabilities", []))
         except (ValueError, OSError):
-            pass
+            pass  # unreadable or corrupt cache entry: fetch again below
     if offline:
         raise LookupError(f"no cached NVD data for {vendor}:{product} (run without --offline)")
     if info is not None:
@@ -468,7 +468,7 @@ def fetch_cves(
                 json.dumps({"fetched": now(), "vulnerabilities": results}), encoding="utf-8"
             )
         except OSError:
-            pass
+            pass  # caching is optional; the fresh results are still returned
     return results
 
 

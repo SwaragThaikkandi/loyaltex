@@ -310,29 +310,6 @@ _ENUM_FORMATS = {
     "roman": "lowerRoman",
     "Roman": "upperRoman",
 }
-_AUTOREF = {
-    "section": "Section",
-    "equation": "Equation",
-    "figure": "Figure",
-    "table": "Table",
-    "item": "item",
-    "footnote": "footnote",
-    "theorem": "Theorem",
-    "chapter": "Chapter",
-    "appendix": "Appendix",
-    "other": "",
-}
-_CREF = {
-    "section": ("section", "Section"),
-    "chapter": ("chapter", "Chapter"),
-    "appendix": ("appendix", "Appendix"),
-    "equation": ("eq.", "Equation"),
-    "figure": ("fig.", "Figure"),
-    "table": ("table", "Table"),
-    "item": ("item", "Item"),
-    "footnote": ("footnote", "Footnote"),
-    "other": ("", ""),
-}
 
 
 # ---------------------------------------------------------------------------

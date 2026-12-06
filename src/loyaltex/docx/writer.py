@@ -658,7 +658,7 @@ class DocxWriter:
                 s = float(opts["scale"])
                 cx, cy = int(cx * s), int(cy * s)
             except ValueError:
-                pass
+                pass  # scale=<not a number>: keep the natural size
         max_w = self.text_w * EMU_PER_TWIP
         if cx > max_w:
             cy = int(cy * max_w / cx)
@@ -675,7 +675,7 @@ class DocxWriter:
         if svg_rid:
             ext = (
                 '<a:extLst><a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">'
-                '<asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" '
+                '<asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" '  # DevSkim: ignore DS137138
                 f'r:embed="{svg_rid}"/></a:ext></a:extLst>'
             )
         return (
@@ -683,7 +683,7 @@ class DocxWriter:
             f'<wp:extent cx="{cx}" cy="{cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>'
             f'<wp:docPr id="{did}" name="Picture {did}" descr="{attr(alt)}"/>'
             '<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>'
-            '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">'
+            '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">'  # DevSkim: ignore DS137138
             f'<pic:pic><pic:nvPicPr><pic:cNvPr id="0" name="{attr(name)}"/><pic:cNvPicPr/></pic:nvPicPr>'
             f'<pic:blipFill><a:blip r:embed="{rid}">{ext}</a:blip>'
             "<a:stretch><a:fillRect/></a:stretch></pic:blipFill>"

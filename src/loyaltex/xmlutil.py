@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 
 # Characters that are not allowed in XML 1.0 documents at all.
-_INVALID_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f￾￿]")
+_INVALID_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
 
 _TEXT_TABLE = str.maketrans({"&": "&amp;", "<": "&lt;", ">": "&gt;"})
 _ATTR_TABLE = str.maketrans(

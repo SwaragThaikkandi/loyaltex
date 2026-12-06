@@ -56,6 +56,7 @@ try {
     $exitCode = 2
 } finally {
     $word.Quit()
-    [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($word)
+    # Releasing Word's COM object lets Word exit; Marshal is used for nothing else.
+    [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($word)  # DevSkim: ignore DS104456
 }
 exit $exitCode

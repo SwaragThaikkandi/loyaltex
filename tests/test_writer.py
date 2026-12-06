@@ -1,6 +1,7 @@
 import io
 import re
 import struct
+import xml.etree.ElementTree as ET
 import zipfile
 import zlib
 from urllib.parse import urlparse
@@ -102,9 +103,10 @@ and \cite{b2}.\footnote{nested}} See \autoref{s1}, Eq.~\eqref{e1}, \cref{e1},
     assert "<w:vMerge/>" in doc_xml and "<w:tcBorders>" in doc_xml
     assert "Theorem" in d.text() and "∎" in d.text() and "(Name)" in d.text()
     assert "<w:tab/>" in doc_xml and "tab" in d.text()
-    assert "doi.org/10.1/x" in d.part("word/_rels/document.xml.rels")
-    assert "https://www.example.com" in d.part("word/_rels/document.xml.rels")
-    assert "passwd" not in d.part("word/_rels/document.xml.rels")
+    rels = ET.fromstring(d.part("word/_rels/document.xml.rels"))
+    targets = {rel.get("Target", "") for rel in rels}
+    assert {"https://doi.org/10.1/x", "https://www.example.com"} <= targets
+    assert not any(urlparse(t).scheme == "file" or "passwd" in t for t in targets)
     assert any("not a web or e-mail address" in w for w in d.warnings)
     assert any("undefined label 'nope'" in w for w in d.warnings)
     fn = d.part("word/footnotes.xml")

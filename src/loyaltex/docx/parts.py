@@ -4,18 +4,23 @@ from __future__ import annotations
 
 from ..xmlutil import attr, esc
 
-W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-M_NS = "http://schemas.openxmlformats.org/officeDocument/2006/math"
-PKG_REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
-REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
+# XML namespace names are identifiers, not addresses: nothing is ever fetched from them,
+# and Word only accepts these exact http:// strings. DevSkim's insecure-URL rule
+# (DS137138) is therefore suppressed on each namespace line, here and elsewhere.
+W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"  # DevSkim: ignore DS137138
+R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"  # DevSkim: ignore DS137138
+M_NS = "http://schemas.openxmlformats.org/officeDocument/2006/math"  # DevSkim: ignore DS137138
+PKG_REL_NS = (
+    "http://schemas.openxmlformats.org/package/2006/relationships"  # DevSkim: ignore DS137138
+)
+REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"  # DevSkim: ignore DS137138
 XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
 
 DOC_NS = (
     f'xmlns:w="{W_NS}" xmlns:r="{R_NS}" xmlns:m="{M_NS}" '
-    'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" '
-    'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
-    'xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"'
+    'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" '  # DevSkim: ignore DS137138
+    'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '  # DevSkim: ignore DS137138
+    'xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"'  # DevSkim: ignore DS137138
 )
 
 # Numbering ids used by styles and the writer
@@ -74,7 +79,8 @@ def content_types(
         f'<Override PartName="{p}" ContentType="{c}"/>' for p, c in overrides
     )
     return (
-        XML_DECL + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        XML_DECL
+        + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'  # DevSkim: ignore DS137138
         f"{body}</Types>"
     )
 
@@ -83,7 +89,7 @@ def root_rels() -> str:
     return (
         XML_DECL + f'<Relationships xmlns="{PKG_REL_NS}">'
         f'<Relationship Id="rId1" Type="{REL}officeDocument" Target="word/document.xml"/>'
-        '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/'
+        '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/'  # DevSkim: ignore DS137138
         'relationships/metadata/core-properties" Target="docProps/core.xml"/>'
         f'<Relationship Id="rId3" Type="{REL}extended-properties" Target="docProps/app.xml"/>'
         "</Relationships>"
@@ -113,20 +119,19 @@ def core_props(title: str, creator: str, keywords: str, created: str | None) -> 
         parts.append(f'<dcterms:modified xsi:type="dcterms:W3CDTF">{created}</dcterms:modified>')
     return (
         XML_DECL
-        + '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" '
-        'xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" '
-        'xmlns:dcmitype="http://purl.org/dc/dcmitype/" '
-        'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'
-        + "".join(parts)
-        + "</cp:coreProperties>"
+        + '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" '  # DevSkim: ignore DS137138
+        'xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" '  # DevSkim: ignore DS137138
+        'xmlns:dcmitype="http://purl.org/dc/dcmitype/" '  # DevSkim: ignore DS137138
+        'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'  # DevSkim: ignore DS137138
+         + "".join(parts) + "</cp:coreProperties>"
     )
 
 
 def app_props() -> str:
     return (
         XML_DECL
-        + '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" '
-        'xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">'
+        + '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" '  # DevSkim: ignore DS137138
+        'xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">'  # DevSkim: ignore DS137138
         "<Application>loyaltex</Application><DocSecurity>0</DocSecurity></Properties>"
     )
 
@@ -150,13 +155,13 @@ def settings(math_font: str, has_footnotes: bool, update_fields: bool) -> str:
         '<w:characterSpacingControl w:val="doNotCompress"/>'
         f"{upd}{fn}"
         '<w:compat><w:compatSetting w:name="compatibilityMode" '
-        'w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>'
+        'w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>'  # DevSkim: ignore DS137138
         '<w:compatSetting w:name="overrideTableStyleFontSizeAndJustification" '
-        'w:uri="http://schemas.microsoft.com/office/word" w:val="1"/>'
+        'w:uri="http://schemas.microsoft.com/office/word" w:val="1"/>'  # DevSkim: ignore DS137138
         '<w:compatSetting w:name="enableOpenTypeFeatures" '
-        'w:uri="http://schemas.microsoft.com/office/word" w:val="1"/>'
+        'w:uri="http://schemas.microsoft.com/office/word" w:val="1"/>'  # DevSkim: ignore DS137138
         '<w:compatSetting w:name="doNotFlipMirrorIndents" '
-        'w:uri="http://schemas.microsoft.com/office/word" w:val="1"/></w:compat>'
+        'w:uri="http://schemas.microsoft.com/office/word" w:val="1"/></w:compat>'  # DevSkim: ignore DS137138
         f'<m:mathPr><m:mathFont m:val="{attr(math_font)}"/><m:brkBin m:val="before"/>'
         '<m:brkBinSub m:val="--"/><m:smallFrac m:val="0"/><m:dispDef/>'
         '<m:lMargin m:val="0"/><m:rMargin m:val="0"/><m:defJc m:val="centerGroup"/>'
@@ -407,10 +412,12 @@ def styles(
         ),
         _style("CitationLink", "Citation Link", kind="character", rpr=lc),
         _style("CrossReference", "Cross Reference", kind="character", rpr=lc),
-        '<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/>'
-        '<w:uiPriority w:val="99"/><w:semiHidden/><w:unhideWhenUsed/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/>'
-        '<w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/>'
-        '<w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>',
+        (
+            '<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/>'
+            '<w:uiPriority w:val="99"/><w:semiHidden/><w:unhideWhenUsed/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/>'
+            '<w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/>'
+            '<w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>'
+        ),
         _style(
             "AcademicTable",
             "Academic Table",

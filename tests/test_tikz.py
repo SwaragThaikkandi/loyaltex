@@ -414,6 +414,7 @@ def test_writer_without_tex_or_with_tikz_off(make_docx, monkeypatch):
 
     class Spy(FakeRenderer):
         def __init__(self, base_dir, preamble="", **kw):
+            super().__init__(base_dir, preamble, **kw)
             seen.update(kw, preamble=preamble)
 
     monkeypatch.setattr(wr, "TikzRenderer", Spy)

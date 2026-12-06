@@ -123,5 +123,5 @@ def test_to_plain():
     assert to_plain("simple -- text") == "simple – text"
     assert to_plain(r"Gr{\"o}bner \& {\'E}cole~\emph{fine}") == "Gröbner & École fine"
     assert to_plain(r"$\alpha$-helix with $\sum$ and $\sin x^2_1$") == "α-helix with ∑ and sin x21"
-    assert to_plain(r"see \cite{x} \href{http://a}{link} \url{u} \\ end \foo") == "see link u end"
+    assert to_plain(r"see \cite{x} \href{https://a}{link} \url{u} \\ end \foo") == "see link u end"
     assert to_plain(r"\textbf{A} [b] a#b") == "A [b] a#b"

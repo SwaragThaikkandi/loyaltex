@@ -14,9 +14,9 @@ import pytest
 
 from loyaltex import ConvertOptions, convert_string
 
-W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
-M_NS = "http://schemas.openxmlformats.org/officeDocument/2006/math"
-W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"  # DevSkim: ignore DS137138
+M_NS = "http://schemas.openxmlformats.org/officeDocument/2006/math"  # DevSkim: ignore DS137138
+W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"  # DevSkim: ignore DS137138
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 
 

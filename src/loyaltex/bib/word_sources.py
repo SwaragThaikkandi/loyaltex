@@ -1,7 +1,7 @@
 """Export BibTeX entries as Word's own bibliography *sources* (``customXml``).
 
-Word keeps a document's references in a custom XML part using the
-``http://schemas.openxmlformats.org/officeDocument/2006/bibliography`` schema.
+Word keeps a document's references in a custom XML part using the Office Open XML
+bibliography schema (namespace :data:`NS`).
 Writing that part means every reference shows up in
 *References > Manage Sources* in Word, so co-authors who live in Word can keep
 citing the same sources with *Insert Citation*.
@@ -14,7 +14,9 @@ import uuid
 from ..xmlutil import esc
 from .bibtex import Entry, Person
 
-NS = "http://schemas.openxmlformats.org/officeDocument/2006/bibliography"
+NS = (
+    "http://schemas.openxmlformats.org/officeDocument/2006/bibliography"  # DevSkim: ignore DS137138
+)
 _GUID_NS = uuid.UUID("6f1f4c3e-6c4b-4f7e-9a45-1b8f0d2c7a10")
 
 _TYPE_MAP = {
@@ -137,6 +139,6 @@ def item_props(guid: str) -> str:
     return (
         '<?xml version="1.0" encoding="UTF-8" standalone="no"?>\n'
         '<ds:datastoreItem ds:itemID="' + guid + '" '
-        'xmlns:ds="http://schemas.openxmlformats.org/officeDocument/2006/customXml">'
+        'xmlns:ds="http://schemas.openxmlformats.org/officeDocument/2006/customXml">'  # DevSkim: ignore DS137138
         f'<ds:schemaRefs><ds:schemaRef ds:uri="{NS}"/></ds:schemaRefs></ds:datastoreItem>'
     )

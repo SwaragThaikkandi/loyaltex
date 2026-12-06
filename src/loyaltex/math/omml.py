@@ -452,7 +452,6 @@ def _flatten(items: Sequence[Node | None]) -> list[Node | None]:
 _RBRACE = frozenset({"}"})
 _LEFT_STOPS = frozenset({"\\right", "\\middle"})
 _CELL_STOPS = frozenset({"&", "\\\\", "\\cr", "\\end"})
-_ROW_STOPS = frozenset({"\\\\", "\\cr", "\\end"})
 
 _MATRIX_DELIMS = {
     "matrix": ("", ""),
