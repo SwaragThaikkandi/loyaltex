@@ -64,6 +64,12 @@ def lint_docx(data: bytes) -> None:
             anchor = h.get(W + "anchor")
             if anchor is not None:
                 assert anchor in bm_names, f"hyperlink to missing bookmark {anchor}"
+        # A REF or PAGEREF field to a missing bookmark shows Word's "Error! Reference
+        # source not found." instead of the number or page.
+        for instr in root.iter(W + "instrText"):
+            m = re.match(r"\s*(?:REF|PAGEREF)\s+(\S+)", instr.text or "")
+            if m:
+                assert m[1] in bm_names, f"{instr.text.strip()}: field to missing bookmark"
     if "word/footnotes.xml" in names:
         fn_ids = {f.get(W + "id") for f in ET.fromstring(z.read("word/footnotes.xml"))}
         for ref in ET.fromstring(z.read("word/document.xml")).iter(W + "footnoteReference"):

@@ -346,6 +346,25 @@ def test_labels_in_blocks_a_heading_drops_keep_their_target(make_docx):
         assert f'w:name="ref_{key}"' in d.document
 
 
+def test_a_second_caption_keeps_the_first_captions_labels(make_docx):
+    # Found by fuzzing: a float keeps one caption, and the one a later \caption replaced
+    # took its label's bookmark with it while \ref still pointed there.
+    d = make_docx(
+        r"\begin{figure}\caption{A\label{a}}\caption{B}\label{b}\end{figure}"
+        r"\begin{table}\caption{C}\label{c}\caption{D}\end{table}"
+        r"\begin{figure}\begin{subfigure}{.5\textwidth}\caption{E}\label{e}\caption{F}"
+        r"\end{subfigure}\end{figure}"
+        r"See \ref{a}, \ref{b}, \ref{c} and \ref{e}."
+    )
+    for key in ("a", "b", "c", "e"):
+        assert f'w:name="ref_{key}"' in d.document
+    assert d.warnings == [
+        "figure with more than one \\caption: only the last is kept",
+        "table with more than one \\caption: only the last is kept",
+        "subfigure with more than one \\caption: only the last is kept",
+    ]
+
+
 def test_label_on_an_unnumbered_equation_row_has_a_target(make_docx):
     # Found by fuzzing: with nothing numbered before it, a \label in align* (or on a
     # \nonumber row of align) got no bookmark while \ref still linked to it.

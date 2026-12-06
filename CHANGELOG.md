@@ -47,6 +47,12 @@ All notable changes to this project are documented here. The format follows
   reported as a file that was not found, as on Windows.
 - Link targets keep a case-insensitive scheme such as `HTTPS://` but now write it in
   canonical lower case. Both found by fuzzing.
+- A figure, table or subfigure with two `\caption`s keeps only the last, and the first
+  one's `\label` lost its bookmark, so Word showed "Error! Reference source not found."
+  for `\ref` to it. That label now points at the caption that is kept, and the
+  converter warns that only the last caption is kept. Found by fuzzing; the test
+  suite's .docx checks now also require every `REF` and `PAGEREF` field to have a
+  target.
 
 ### Changed
 - The release workflow only runs for package version tags (`v1.2.3`, `v1.2.3rc1`), so a

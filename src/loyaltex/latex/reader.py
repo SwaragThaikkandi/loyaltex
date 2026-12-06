@@ -2231,6 +2231,16 @@ def _toc(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> Non
     b.block(TOC(kind))
 
 
+def _set_float_caption(r: LatexReader, fctx: _FloatCtx, cap: Caption) -> None:
+    """A float holds one caption, so a second \\caption replaces the first. The first's
+    labels move to the one kept: a \\ref to them would otherwise show Word's "Error!
+    Reference source not found."."""
+    if fctx.caption is not None:
+        r.warn(f"{fctx.kind.lower()} with more than one \\caption: only the last is kept")
+        cap.bookmarks[:0] = _bookmark_names(fctx.caption)
+    fctx.caption = cap
+
+
 @_h("caption", "captionof", "caption*", "subcaption")
 def _caption(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) -> None:
     star = ts.read_star() or name == "caption*"
@@ -2253,12 +2263,12 @@ def _caption(r: LatexReader, name: str, ts: TokenStream, b: Builder, st: _GS) ->
             display="Figure",
         )
         cap.inlines = r.inlines(toks)
-        fctx.caption = cap
+        _set_float_caption(r, fctx, cap)
         fctx.caption_pos = len(b.blocks) + (1 if b.has_content() else 0)
         return
     if fctx is not None and kind_override is None:
         cap = r.make_caption(fctx.kind, toks, not star)
-        fctx.caption = cap
+        _set_float_caption(r, fctx, cap)
         fctx.caption_pos = len(b.blocks) + (1 if b.has_content() else 0)
         return
     cap = r.make_caption(kind_override or "Figure", toks, not star)
