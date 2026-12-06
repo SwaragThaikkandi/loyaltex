@@ -176,7 +176,9 @@ class Builder:
         inl = self.inl
         if type(node) is Text and inl:
             last = inl[-1]
-            if type(last) is Text and last.style == node.style:
+            # Merging copies the text so far, so a long run of text starts a new node:
+            # without the cap, building one long paragraph takes quadratic time.
+            if type(last) is Text and last.style == node.style and len(last.text) < 4096:
                 last.text += node.text
                 return
         inl.append(node)
@@ -333,7 +335,7 @@ def is_file(path: Path) -> bool:
         return False
 
 
-def _bookmark_names(node: object) -> list[str]:
+def bookmark_names(node: object) -> list[str]:
     """Every bookmark that *node* defines, however deeply it is nested.
 
     Bookmarks live in ``bookmarks`` fields (headings, captions, equation rows, ...) and
@@ -750,9 +752,14 @@ class LatexReader:
 
     # -- inline helpers -------------------------------------------------------------
     def inlines(self, toks: list[Tok], style: Style = PLAIN) -> list[Inline]:
+        target = self.target
         sub = Builder()
         self.process(TokenStream(toks), sub, style)
         sub.par()
+        # Anything numbered in here (a \caption in a \caption) went with its dropped
+        # block; as in LaTeX, where the argument is a group, a later \label refers to
+        # what was current before it.
+        self.target = target
         out: list[Inline] = []
         for blk in sub.blocks:
             if isinstance(blk, Paragraph):
@@ -762,7 +769,7 @@ class LatexReader:
             # A heading or caption holds running text only, so other blocks (a list in
             # \section{...}) are dropped. Their \labels are registered all the same:
             # keep the bookmarks so that a \ref to one still has a target.
-            names = list(blk.bookmarks) if isinstance(blk, Paragraph) else _bookmark_names(blk)
+            names = list(blk.bookmarks) if isinstance(blk, Paragraph) else bookmark_names(blk)
             if names:
                 out.append(Anchor(names))
         return out
@@ -2237,7 +2244,7 @@ def _set_float_caption(r: LatexReader, fctx: _FloatCtx, cap: Caption) -> None:
     Reference source not found."."""
     if fctx.caption is not None:
         r.warn(f"{fctx.kind.lower()} with more than one \\caption: only the last is kept")
-        cap.bookmarks[:0] = _bookmark_names(fctx.caption)
+        cap.bookmarks[:0] = bookmark_names(fctx.caption)
     fctx.caption = cap
 
 
@@ -2622,12 +2629,14 @@ def _env_float(r: LatexReader, env: str, ts: TokenStream, b: Builder, st: _GS) -
         if cap is not None:
             inl: list[Inline] = [Text(f"({cap.number}) ")]
             inl += cap.inlines
-            p = Paragraph(inl, "Caption", "center", True, list(cap.bookmarks))
+            # The caption's own list, which a \label after \end{subfigure} still adds to
+            p = Paragraph(inl, "Caption", "center", True, cap.bookmarks)
             b.block(p)
         return
     above = cap is not None and ctx.caption_pos == 0
     if kind == "Table":
-        tables = [blk for blk in sub.blocks if isinstance(blk, Table)]
+        # A table that has a caption (from a table float inside this one) keeps it.
+        tables = [blk for blk in sub.blocks if isinstance(blk, Table) and blk.caption is None]
         if tables and cap is not None:
             tables[0].caption = cap
             tables[0].caption_above = above

@@ -53,6 +53,17 @@ All notable changes to this project are documented here. The format follows
   converter warns that only the last caption is kept. Found by fuzzing; the test
   suite's .docx checks now also require every `REF` and `PAGEREF` field to have a
   target.
+- More `\ref`s that showed "Error! Reference source not found." in Word, all found by
+  fuzzing: a `\label` after a `\caption` or equation inside a caption, after
+  `\end{subfigure}`, or in a heading or list inside a footnote inside a footnote; and
+  the caption of a table float inside another table float, which the outer caption
+  replaced.
+- A document with both `\bibliography` and `thebibliography`, or two of either, listed
+  every reference twice under the same Word bookmarks. The list is now printed once, at
+  the first, with a warning. Found by fuzzing.
+- Building a long paragraph took quadratic time: one paragraph of 2 MB of plain text
+  took minutes to convert and now takes about a second, and so does a macro that
+  expands up to the expansion limit. Found by fuzzing.
 
 ### Changed
 - The release workflow only runs for package version tags (`v1.2.3`, `v1.2.3rc1`), so a

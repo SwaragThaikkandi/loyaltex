@@ -365,6 +365,51 @@ def test_a_second_caption_keeps_the_first_captions_labels(make_docx):
     ]
 
 
+def test_labels_after_something_numbered_inside_an_argument_or_float(make_docx):
+    # Found by fuzzing: a \caption or equation inside a caption, a table float inside a
+    # table float, and a subfigure each left \label pointing at a bookmark that was
+    # never written.
+    d = make_docx(
+        r"\begin{figure}\caption{A\caption{B}}\label{cc}\end{figure}"
+        r"\begin{figure}\caption{C\begin{equation}e\end{equation}}\label{ce}\end{figure}"
+        r"\begin{table}\caption{Outer}\begin{table}\caption{Inner}\label{tt}"
+        r"\begin{tabular}{c}x\end{tabular}\end{table}\end{table}"
+        r"\begin{figure}\begin{subfigure}{.5\textwidth}\caption{S}\end{subfigure}\label{sf}"
+        r"\end{figure}"
+        r"See \ref{cc}, \ref{ce}, \ref{tt} and \ref{sf}."
+    )
+    for key in ("cc", "ce", "tt", "sf"):
+        assert f'w:name="ref_{key}"' in d.document
+    assert "Outer" in d.text() and "Inner" in d.text()
+
+
+def test_labels_in_a_footnote_inside_a_footnote_keep_their_target(make_docx):
+    # Found by fuzzing: Word cannot nest notes, so the inner one is written inline, and
+    # what does not fit in a line of text (a heading, a list) took its bookmark with it.
+    d = make_docx(
+        r"a\footnote{F\footnote{\section{H\label{h}}}}"
+        r"b\footnote{G\footnote{\begin{enumerate}\item i\label{i}\end{enumerate}}}"
+        r"See \ref{h} and \ref{i}."
+    )
+    notes = d.part("word/footnotes.xml")
+    for key in ("h", "i"):
+        assert f'w:name="ref_{key}"' in notes
+
+
+def test_the_bibliography_is_listed_once(make_docx):
+    # Found by fuzzing: \bibliography and thebibliography (or two of either) each
+    # printed the whole list, so every entry's bookmark appeared twice.
+    d = make_docx(
+        r"\cite{k1}\bibliography{refs}"
+        r"\begin{thebibliography}{9}\bibitem{k1} First.\end{thebibliography}"
+    )
+    assert d.text().count("First.") == 1
+    assert d.document.count('w:name="bib_k1"') == 1
+    assert "more than one bibliography: the references are listed once, at the first" in (
+        d.warnings
+    )
+
+
 def test_label_on_an_unnumbered_equation_row_has_a_target(make_docx):
     # Found by fuzzing: with nothing numbered before it, a \label in align* (or on a
     # \nonumber row of align) got no bookmark while \ref still linked to it.

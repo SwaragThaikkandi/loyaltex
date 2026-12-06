@@ -488,3 +488,14 @@ def test_counters_and_misc_commands():
 \theoremstyle{plain}\definecolor{my}{RGB}{1,2,3}
 """)
     assert doc.labels["s5"].number == "5" and doc.labels["e10"].number == "10"
+
+
+def test_a_long_paragraph_is_built_in_linear_time():
+    # Found by fuzzing: merging each piece of text into one string copied the text so
+    # far every time, so a 2 MB paragraph took minutes. Runs of text are now capped.
+    doc = read("word " * 20000)
+    (para,) = doc.blocks
+    assert isinstance(para, Paragraph)
+    assert "".join(t.text for t in para.inlines) == ("word " * 20000).strip()
+    assert len(para.inlines) > 1
+    assert all(len(t.text) < 4096 + 16 for t in para.inlines)

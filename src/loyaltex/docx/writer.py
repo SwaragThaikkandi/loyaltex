@@ -30,7 +30,7 @@ from typing import BinaryIO
 from ..bib.bibtex import Entry
 from ..bib.style import CitationEngine
 from ..bib.word_sources import item_props, sources_part
-from ..latex.reader import BookmarkNamer, find_file, is_file
+from ..latex.reader import BookmarkNamer, bookmark_names, find_file, is_file
 from ..math.omml import MathConverter
 from ..model import (
     TOC,
@@ -146,6 +146,7 @@ class DocxWriter:
         self._fnref_pending = False
         self._in_cell = False
         self._bib_names = BookmarkNamer()
+        self._bib_written = False
         self._bib_bm: dict[str, str] = {}
         self._rpr_cache: dict[tuple[Style, str | None], str] = {}
         paper = (self.opts.paper or doc.paper or "letter").lower()
@@ -536,11 +537,15 @@ class DocxWriter:
 
     def footnote(self, fn: Footnote) -> str:
         if self.part == "footnotes":  # footnote inside a footnote: inline it
-            return (
-                self.run(" (", Style())
-                + "".join(self.inlines(b.inlines) for b in fn.blocks if isinstance(b, Paragraph))
-                + self.run(")", Style())
-            )
+            # Only its running text fits in the outer note. What goes (a heading, a list)
+            # keeps its bookmarks, so that a \ref to a \label in it still has a target.
+            inner = []
+            for blk in fn.blocks:
+                text = blk.inlines if isinstance(blk, Paragraph) else []
+                names = blk.bookmarks if isinstance(blk, Paragraph) else bookmark_names(blk)
+                bs, be = self.bookmarks(names)
+                inner.append(bs + self.inlines(text) + be)
+            return self.run(" (", Style()) + "".join(inner) + self.run(")", Style())
         self.stats["footnotes"] += 1
         fid = len(self.footnotes) + 1
         prev = self.part
@@ -1241,6 +1246,14 @@ class DocxWriter:
         return "".join(out)
 
     def bibliography(self, b: Bibliography) -> str:
+        # One reference list, however many \bibliography, \printbibliography or
+        # thebibliography ask for it: a copy would repeat every entry's bookmark, and
+        # Word keeps only the first bookmark of a name, so citation links could land
+        # on either copy.
+        if self._bib_written:
+            self.warn("more than one bibliography: the references are listed once, at the first")
+            return ""
+        self._bib_written = True
         head = self.p(self.run(b.title), style="Heading1", numpr=_NUMPR_OFF)
         if self.engine is None or not self.engine.order:
             if self.doc.cite_order:
