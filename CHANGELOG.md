@@ -35,6 +35,9 @@ All notable changes to this project are documented here. The format follows
   `\section{...}`) lost its bookmark while `\ref` still linked to it, leaving a dead
   link in Word. The bookmark is now kept, so the link lands on the heading or caption.
   Found by fuzzing; the test suite's .docx checks now also reject duplicate bookmarks.
+- A `\label` on an unnumbered equation row (`align*`, or a `\nonumber` row) with
+  nothing numbered before it got no bookmark, so `\ref` to it was a dead link; it now
+  points at that row. Found by fuzzing.
 - A key defined twice in `thebibliography` was listed twice under one Word bookmark, so
   citation links could land on the wrong entry. As with BibTeX, the first `\bibitem`
   wins and the repeat is reported as a warning. Found by fuzzing.

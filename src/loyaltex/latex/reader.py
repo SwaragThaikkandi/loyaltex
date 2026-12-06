@@ -795,7 +795,9 @@ class LatexReader:
         n = self.step(counter)
         return f"{self.l1_prefix()}.{n}" if within else str(n)
 
-    def label(self, key: str, b: Builder | None) -> None:
+    def label(self, key: str, b: Builder | None, holder: list[str] | None = None) -> None:
+        """Define *key*; with nothing numbered to refer to, the bookmark goes in the text
+        being built (*b*) or, where there is none (an equation row), in *holder*."""
         key = key.strip()
         if not key:
             return
@@ -807,6 +809,8 @@ class LatexReader:
             info = LabelInfo("other", "", bm)
             if b is not None:
                 b.add(Anchor([bm]))
+            elif holder is not None:
+                holder.append(bm)
         else:
             t.holder.append(bm)
             info = LabelInfo(t.kind, t.number, bm, t.title, t.display)
@@ -2424,7 +2428,7 @@ def _env_math(r: LatexReader, env: str, ts: TokenStream, b: Builder, st: _GS) ->
         for lab in labels:
             if row.number is not None:
                 r.target = _Target("equation", row.number, row.bookmarks, display="Equation")
-            r.label(lab, None)
+            r.label(lab, None, row.bookmarks)
         rows.append(row)
     if kind == "multline" and numbered and rows and all(rw.number is None for rw in rows):
         rows[-1].number = r.fmt_counter("equation", r.eq_within)

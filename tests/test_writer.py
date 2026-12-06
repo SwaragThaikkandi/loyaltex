@@ -346,6 +346,21 @@ def test_labels_in_blocks_a_heading_drops_keep_their_target(make_docx):
         assert f'w:name="ref_{key}"' in d.document
 
 
+def test_label_on_an_unnumbered_equation_row_has_a_target(make_docx):
+    # Found by fuzzing: with nothing numbered before it, a \label in align* (or on a
+    # \nonumber row of align) got no bookmark while \ref still linked to it.
+    d = make_docx(
+        r"\begin{align*}a&=b\label{star}\end{align*}"
+        r"\begin{align}c&=d\nonumber\label{row}\\e&=f\label{num}\end{align}"
+        r"See \ref{star}, \ref{row} and \ref{num}."
+    )
+    for key in ("star", "row", "num"):
+        assert f'w:name="ref_{key}"' in d.document
+    # Unnumbered targets are plain links; a numbered equation is a REF field.
+    assert 'w:anchor="ref_star"' in d.document and 'w:anchor="ref_row"' in d.document
+    assert "REF ref_num " in d.document
+
+
 def test_link_schemes_are_written_in_lower_case(make_docx):
     # Found by fuzzing: "hTtps://" passed the case-insensitive scheme check but was
     # written as given; URL schemes are case-insensitive and canonically lower case.

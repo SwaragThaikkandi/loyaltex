@@ -960,15 +960,15 @@ class DocxWriter:
                 jc = {"right": "right", "left": "left"}.get(justs[j], "center")
                 content = self.math.omml_para(latex, jc, lead_rel=j > 0) if latex else ""
                 cells.append(self._tc(col_w, self.p(content, style="Equation")))
+            bs, be = self.bookmarks(r.bookmarks)
             if r.number is not None:
                 if r.custom:
                     num = self.run(r.number)
                 else:
                     num = self.number_field(r.number, "Equation", within)
-                bs, be = self.bookmarks(r.bookmarks)
                 num_xml = self.run("(") + bs + num + be + self.run(")")
-            else:
-                num_xml = ""
+            else:  # a \label on an unnumbered row (align*) still needs its target
+                num_xml = bs + be
             cells.append(self._tc(num_w, self.p(num_xml, style="Equation", jc="right")))
             rows_xml.append("<w:tr><w:trPr><w:cantSplit/></w:trPr>" + "".join(cells) + "</w:tr>")
         tbl_pr = (
