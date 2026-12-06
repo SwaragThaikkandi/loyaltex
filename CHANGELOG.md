@@ -17,6 +17,11 @@ All notable changes to this project are documented here. The format follows
   and reports the file in the new `docx` output. `loyaltex-version: action` installs
   loyaltex from the action's own source, and the validation workflow tests both that and
   the PyPI release. The README documents how to use the action.
+- Releases attach the signed SLSA build provenance as `loyaltex-<version>.intoto.jsonl`
+  as well as `loyaltex-<version>.sigstore.json`, so SLSA tooling and OpenSSF Scorecard
+  find it. Verify a download against that file with
+  `gh attestation verify <file> --bundle loyaltex-<version>.intoto.jsonl --repo SwaragThaikkandi/loyaltex`;
+  the release workflow now does this for every distribution.
 
 ### Changed
 - The release workflow only runs for package version tags (`v1.2.3`, `v1.2.3rc1`), so a

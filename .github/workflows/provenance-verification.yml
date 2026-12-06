@@ -57,11 +57,13 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --dir dist \
             --pattern '*.whl' \
-            --pattern '*.tar.gz'
+            --pattern '*.tar.gz' \
+            --pattern '*.intoto.jsonl'
 
           shopt -s nullglob
           wheels=(dist/*.whl)
           sdists=(dist/*.tar.gz)
+          provenance=(dist/*.intoto.jsonl)
 
           if (( ${#wheels[@]} == 0 )); then
             echo "::error::No wheel found."
@@ -70,6 +72,11 @@ jobs:
 
           if (( ${#sdists[@]} == 0 )); then
             echo "::error::No source distribution found."
+            exit 1
+          fi
+
+          if (( ${#provenance[@]} != 1 )); then
+            echo "::error::Expected one .intoto.jsonl provenance file, found ${#provenance[@]}."
             exit 1
           fi
 
@@ -83,11 +90,20 @@ jobs:
 
           shopt -s nullglob
           artifacts=(dist/*.whl dist/*.tar.gz)
+          provenance=(dist/*.intoto.jsonl)
 
           for artifact in "${artifacts[@]}"; do
             echo "Verifying: $artifact"
 
             gh attestation verify "$artifact" \
+              --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow \
+                "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+              --source-ref "refs/tags/$TAG"
+
+            # The provenance file attached to the release must verify on its own too.
+            gh attestation verify "$artifact" \
+              --bundle "${provenance[0]}" \
               --repo "$GITHUB_REPOSITORY" \
               --signer-workflow \
                 "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
@@ -99,7 +115,8 @@ jobs:
             echo
             echo "**Release:** $TAG"
             echo
-            echo "All distributions passed signature and provenance verification."
+            echo "All distributions passed signature and provenance verification, against"
+            echo "GitHub's attestation store and the release's $(basename "${provenance[0]}")."
             echo
             for artifact in "${artifacts[@]}"; do
               echo "- $(basename "$artifact"): VERIFIED"

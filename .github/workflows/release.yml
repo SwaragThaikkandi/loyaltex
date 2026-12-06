@@ -3,8 +3,9 @@
 # Builds and checks the distributions, publishes them to PyPI with Trusted
 # Publishing (OIDC, no API token stored anywhere) and signed SLSA build
 # provenance, then creates the GitHub release (notes from CHANGELOG.md) with the
-# wheel, sdist and provenance bundle attached. Creating a release in the GitHub
-# UI also creates the tag, so that path works too.
+# wheel, sdist and the signed provenance attached, as loyaltex-<version>.sigstore.json
+# and, for SLSA tooling and Scorecard, loyaltex-<version>.intoto.jsonl. Creating a
+# release in the GitHub UI also creates the tag, so that path works too.
 #
 # One-time setup: on pypi.org add a (pending) trusted publisher for this
 # repository: owner SwaragThaikkandi, repo loyaltex, workflow release.yml,
@@ -102,6 +103,9 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           cp provenance/* "dist/loyaltex-${version}.sigstore.json"
+          # The same signed bundle, one JSON line per bundle, under the SLSA provenance
+          # name: gh attestation verify --bundle reads it, and Scorecard looks for it.
+          jq -c . provenance/* > "dist/loyaltex-${version}.intoto.jsonl"
           # release notes = this version's section of CHANGELOG.md
           awk -v h="## [${version}]" 'index($0, h) == 1 {f=1; next} /^## \[/ {f=0} f' CHANGELOG.md > notes.md
           [ -s notes.md ] || echo "See CHANGELOG.md." > notes.md
