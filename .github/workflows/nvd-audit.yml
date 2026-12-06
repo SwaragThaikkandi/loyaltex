@@ -71,13 +71,14 @@ jobs:
       - name: Install loyaltex with up-to-date packaging tools
         # Audit what a user who keeps pip/setuptools current runs, not the runner image's
         # leftovers. The wheel is built in a separate venv, so the audited environment holds
-        # only pip, setuptools and loyaltex itself; every download is hash-checked.
+        # only pip, setuptools and loyaltex itself; every download is hash-checked. The wheel
+        # path stays a plain relative literal so Scorecard recognises a local wheel install.
         run: |
           python -m venv "$RUNNER_TEMP/build-env"
           "$RUNNER_TEMP/build-env/bin/python" -m pip install --require-hashes -r requirements/build.txt
-          "$RUNNER_TEMP/build-env/bin/python" -m build --no-isolation --wheel --outdir "$RUNNER_TEMP/dist" .
+          "$RUNNER_TEMP/build-env/bin/python" -m build --no-isolation --wheel --outdir dist .
           python -m pip install --require-hashes -r requirements/packaging.txt
-          python -m pip install --no-deps "$RUNNER_TEMP"/dist/loyaltex-*.whl
+          python -m pip install --no-deps dist/loyaltex-*.whl
 
       - name: Query the NVD
         env:
