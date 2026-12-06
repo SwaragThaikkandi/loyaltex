@@ -6,7 +6,7 @@
 # Two minutes per target on every change, half an hour each week. A crash, hang or broken
 # .docx fails the job; its input is printed in the log (base64) and uploaded. Replay it
 # on Linux with
-#   python fuzz/fuzz_<target>.py crash-<sha1>
+#   python fuzz/fuzz_<target>.py crashes/crash-...
 name: Fuzzing
 
 on:

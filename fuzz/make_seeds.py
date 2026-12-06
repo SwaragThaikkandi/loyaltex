@@ -43,7 +43,7 @@ def main(argv: list[str]) -> int:
         folder.mkdir(parents=True, exist_ok=True)
         for text in texts:
             data = text.encode("utf-8")
-            (folder / hashlib.sha1(data, usedforsecurity=False).hexdigest()).write_bytes(data)
+            (folder / hashlib.sha256(data).hexdigest()).write_bytes(data)
         print(f"{target}: {len(texts)} seeds")
     return 0
 

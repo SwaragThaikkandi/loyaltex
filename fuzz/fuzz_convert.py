@@ -7,7 +7,7 @@ rasterising are off, so nothing outside Python runs. Linux, Python 3.12+:
     python -m pip install --require-hashes -r requirements/fuzz.txt
     python fuzz/make_seeds.py corpus
     python fuzz/fuzz_convert.py -dict=fuzz/latex.dict corpus/convert
-    python fuzz/fuzz_convert.py crash-<sha1>     # replay a saved input
+    python fuzz/fuzz_convert.py crashes/crash-...  # replay a saved input
 """
 
 from __future__ import annotations

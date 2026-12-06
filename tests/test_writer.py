@@ -386,7 +386,9 @@ def test_link_schemes_are_written_in_lower_case(make_docx):
     d = make_docx(r"\href{hTtps://example.org/A}{a} \href{MAILTO:x@y.z}{m} \url{HTTP://q.org}")
     rels = ET.fromstring(d.part("word/_rels/document.xml.rels"))
     targets = {rel.get("Target") for rel in rels if rel.get("TargetMode") == "External"}
-    assert targets == {"https://example.org/A", "mailto:x@y.z", "http://q.org"}
+    # A plain-HTTP link is the point of this check.
+    plain = "http://q.org"  # DevSkim: ignore DS137138
+    assert targets == {"https://example.org/A", "mailto:x@y.z", plain}
 
 
 def test_file_names_no_file_can_have(make_docx, monkeypatch):
