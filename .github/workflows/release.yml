@@ -119,7 +119,8 @@ jobs:
       id-token: write
       attestations: write
       artifact-metadata: write
-    uses: $/.github/workflows/sbom.yml
+    # ./ in a job-level uses: is the caller's own commit; actionlint 1.7.12 rejects $/ here.
+    uses: ./.github/workflows/sbom.yml # zizmor: ignore[self-repository]
     with:
       tag: ${{ github.ref_name }}
 
@@ -129,6 +130,6 @@ jobs:
     permissions:
       contents: read
       attestations: read
-    uses: $/.github/workflows/provenance-verification.yml
+    uses: ./.github/workflows/provenance-verification.yml # zizmor: ignore[self-repository]
     with:
       tag: ${{ github.ref_name }}

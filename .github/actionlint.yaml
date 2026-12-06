@@ -1,0 +1,7 @@
+# actionlint configuration (loaded automatically from .github/actionlint.yaml).
+paths:
+  .github/workflows/action-validation.yml:
+    ignore:
+      # GitHub's self-repository syntax (uses: $/, July 2026) resolves the action at the
+      # running commit instead of the checked-out workspace. actionlint 1.7.12 predates it.
+      - 'specifying action "\$/" in invalid format because ref is missing'
