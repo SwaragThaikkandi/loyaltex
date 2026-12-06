@@ -30,7 +30,7 @@ from typing import BinaryIO
 from ..bib.bibtex import Entry
 from ..bib.style import CitationEngine
 from ..bib.word_sources import item_props, sources_part
-from ..latex.reader import BookmarkNamer
+from ..latex.reader import BookmarkNamer, find_file, is_file
 from ..math.omml import MathConverter
 from ..model import (
     TOC,
@@ -564,9 +564,8 @@ class DocxWriter:
         exts = ["", ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".pdf", ".eps"]
         for d in dirs:
             for ext in exts:
-                try:
-                    p = (d / (name + ext)).resolve()
-                except (OSError, ValueError):  # e.g. a NUL byte: no file has this name
+                p = find_file(d / (name + ext))
+                if p is None:
                     continue
                 if not self.doc.allow_outside:
                     try:
@@ -574,7 +573,7 @@ class DocxWriter:
                     except ValueError:
                         self.warn(f"refused to embed '{name}': outside the document folder")
                         return None
-                if p.is_file():
+                if is_file(p):
                     return p
         return None
 

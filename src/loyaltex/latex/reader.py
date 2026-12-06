@@ -312,6 +312,27 @@ _ENUM_FORMATS = {
 }
 
 
+def find_file(path: Path) -> Path | None:
+    """``path`` resolved, or ``None`` if the OS rejects the name (a NUL byte, too long).
+
+    A document can name any file, so no name may crash the conversion: Python before
+    3.14 raises ValueError or OSError (ENAMETOOLONG) for such names instead of treating
+    them as missing, and only on some systems.
+    """
+    try:
+        return path.resolve()
+    except (OSError, ValueError):
+        return None
+
+
+def is_file(path: Path) -> bool:
+    """``path.is_file()``, but False rather than an error for a name the OS rejects."""
+    try:
+        return path.is_file()
+    except (OSError, ValueError):
+        return False
+
+
 def _bookmark_names(node: object) -> list[str]:
     """Every bookmark that *node* defines, however deeply it is nested.
 
@@ -806,9 +827,8 @@ class LatexReader:
         """Find a local file relative to the document, refusing to escape its folder."""
         candidates = [name] + [name + e for e in exts if not name.endswith(e)]
         for cand in candidates:
-            try:
-                p = (self.base_dir / cand).resolve()
-            except (OSError, ValueError):  # e.g. a NUL byte: no file has this name
+            p = find_file(self.base_dir / cand)
+            if p is None:
                 return None
             if not self.allow_outside and not _is_within(p, self.base_dir):
                 self.warn(
@@ -816,7 +836,7 @@ class LatexReader:
                     "(use --allow-outside-files to permit)"
                 )
                 return None
-            if p.is_file():
+            if is_file(p):
                 return p
         return None
 

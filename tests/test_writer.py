@@ -356,22 +356,33 @@ def test_link_schemes_are_written_in_lower_case(make_docx):
 
 
 def test_file_names_no_file_can_have(make_docx, monkeypatch):
-    # Found by fuzzing on Linux, where Path.resolve raises ValueError for a NUL byte
-    # (Windows just finds no file); make resolve behave that way on every OS.
+    # Found by fuzzing on Linux: Path.resolve raises ValueError for a NUL byte, and
+    # before Python 3.14 Path.is_file raises OSError for a name over 255 bytes, where
+    # Windows just finds no file. Make pathlib behave that way on every OS.
+    import errno
     from pathlib import Path
 
-    real = Path.resolve
+    real_resolve, real_is_file = Path.resolve, Path.is_file
 
     def linux_resolve(self, strict=False):
         if "\x00" in str(self):
             raise ValueError("lstat: embedded null character in path")
-        return real(self, strict=strict)
+        return real_resolve(self, strict=strict)
+
+    def linux_is_file(self):
+        if len(self.name) > 255:
+            raise OSError(errno.ENAMETOOLONG, "File name too long", str(self))
+        return real_is_file(self)
 
     monkeypatch.setattr(Path, "resolve", linux_resolve)
-    nul = "\x00"
+    monkeypatch.setattr(Path, "is_file", linux_is_file)
+    nul, long = "\x00", "n" * 300
     d = make_docx(
         rf"\input{{a{nul}b}} \includegraphics{{f{nul}g}} \cite{{k}}\bibliography{{r{nul}f}}"
+        rf"\input{{{long}}} \includegraphics{{{long}}}"
     )
     assert "could not find input file 'a\x00b'" in d.warnings
     assert "figure file 'f\x00g' not found" in d.warnings
     assert "bibliography file 'r\x00f.bib' not found" in d.warnings
+    assert f"could not find input file '{long}'" in d.warnings
+    assert f"figure file '{long}' not found" in d.warnings

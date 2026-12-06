@@ -38,9 +38,10 @@ All notable changes to this project are documented here. The format follows
 - A key defined twice in `thebibliography` was listed twice under one Word bookmark, so
   citation links could land on the wrong entry. As with BibTeX, the first `\bibitem`
   wins and the repeat is reported as a warning. Found by fuzzing.
-- On Linux and macOS, a file name containing a NUL byte (`\input`, `\include`,
-  `\bibliography`, `\includegraphics`, `\graphicspath`) crashed the conversion with
-  `ValueError`; it is now reported as a file that was not found, as on Windows.
+- On Linux and macOS, a file name the system rejects, one containing a NUL byte or
+  longer than 255 bytes (`\input`, `\include`, `\bibliography`, `\includegraphics`,
+  `\graphicspath`), crashed the conversion with `ValueError` or `OSError`; it is now
+  reported as a file that was not found, as on Windows.
 - Link targets keep a case-insensitive scheme such as `HTTPS://` but now write it in
   canonical lower case. Both found by fuzzing.
 
