@@ -4,7 +4,8 @@
 # passes the test suite's structural checks; see fuzz/fuzz_*.py for each contract.
 #
 # Two minutes per target on every change, half an hour each week. A crash, hang or broken
-# .docx fails the job and its input is uploaded; replay it on Linux with
+# .docx fails the job; its input is printed in the log (base64) and uploaded. Replay it
+# on Linux with
 #   python fuzz/fuzz_<target>.py crash-<sha1>
 name: Fuzzing
 
@@ -84,6 +85,18 @@ jobs:
             -artifact_prefix=crashes/ \
             -print_final_stats=1 \
             "corpus/${TARGET}"
+
+      # Base64 (no workflow commands can hide in it), so the input can be rebuilt from
+      # the log alone: echo '<line>' | base64 -d > crash
+      - name: Show the failing input
+        if: failure()
+        run: |
+          for f in crashes/*; do
+            [ -f "$f" ] || continue
+            echo "$f ($(wc -c < "$f") bytes), base64:"
+            base64 -w0 "$f"
+            echo
+          done
 
       - name: Keep the failing input
         if: failure()
