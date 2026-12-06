@@ -22,6 +22,22 @@ All notable changes to this project are documented here. The format follows
   find it. Verify a download against that file with
   `gh attestation verify <file> --bundle loyaltex-<version>.intoto.jsonl --repo SwaragThaikkandi/loyaltex`;
   the release workflow now does this for every distribution.
+- Fuzzing: Atheris fuzz targets for the whole conversion, BibTeX parsing and reference
+  formatting, and LaTeX math to OMML (`fuzz/`), seeded from the examples and the test
+  suite, run for two minutes per target on every change and half an hour weekly.
+
+### Fixed
+- A document nested deeper than Python's recursion limit (around a thousand levels of
+  groups, environments or arguments, or a macro that expands into a group containing
+  itself) now raises `ConversionError` with a clear message, and the CLI exits with
+  status 1, instead of failing with an internal `RecursionError`. Found by fuzzing.
+- A `\label` inside a block that a heading or caption cannot hold (a list in
+  `\section{...}`) lost its bookmark while `\ref` still linked to it, leaving a dead
+  link in Word. The bookmark is now kept, so the link lands on the heading or caption.
+  Found by fuzzing; the test suite's .docx checks now also reject duplicate bookmarks.
+- A key defined twice in `thebibliography` was listed twice under one Word bookmark, so
+  citation links could land on the wrong entry. As with BibTeX, the first `\bibitem`
+  wins and the repeat is reported as a warning. Found by fuzzing.
 
 ### Changed
 - The release workflow only runs for package version tags (`v1.2.3`, `v1.2.3rc1`), so a

@@ -195,6 +195,17 @@ def test_thebibliography_rendering(make_docx):
     assert 'w:anchor="bib_k2"' in d.document
 
 
+def test_thebibliography_repeated_key_keeps_the_first(make_docx):
+    # Found by fuzzing: the repeated key was listed twice under one bookmark name.
+    d = make_docx(r"""\cite{k} \cite{j}
+\begin{thebibliography}{9}\bibitem{k} First.\bibitem{k} Again.\bibitem{j} Other.
+\end{thebibliography}""")
+    assert d.document.count('w:name="bib_k"') == 1
+    assert "First." in d.text() and "Again." not in d.text()
+    assert "[2]" in d.text() and "[3]" not in d.text()
+    assert d.warnings == ["bibliography item 'k' multiply defined; keeping the first"]
+
+
 def test_vector_figures(make_docx, tmp_path, monkeypatch):
     (tmp_path / "v.pdf").write_bytes(b"%PDF-1.4 fake")
     (tmp_path / "w.eps").write_bytes(b"%!PS fake")
@@ -320,3 +331,16 @@ def test_xml_is_escaped(make_docx):
     d = make_docx(r"Tom \& Jerry <3> \textbackslash{} ``q''")
     assert "Tom &amp; Jerry &lt;3&gt;" in d.document
     assert re.search(r"<w:t[^>]*>[^<]*\\[^<]*</w:t>", d.document)
+
+
+def test_labels_in_blocks_a_heading_drops_keep_their_target(make_docx):
+    # Found by fuzzing: a heading or caption holds running text only, and the list it
+    # dropped took the item's bookmark with it while \ref still linked there.
+    d = make_docx(
+        r"\section{H \begin{enumerate}\item a\label{it}\end{enumerate}} See \ref{it}."
+        r"\begin{figure}\caption{C \begin{itemize}\item b\label{cap}\end{itemize}}\end{figure}"
+        r"And \ref{cap}."
+    )
+    for key in ("it", "cap"):
+        assert f'w:anchor="ref_{key}"' in d.document
+        assert f'w:name="ref_{key}"' in d.document

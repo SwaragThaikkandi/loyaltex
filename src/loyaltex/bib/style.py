@@ -161,11 +161,21 @@ class CitationEngine:
             self.order.append(k)
 
     def _from_items(self, items: list[BibItem]) -> None:
+        # As with BibTeX entries, the first \bibitem of a key wins: one key is one
+        # bookmark in Word, and a second one with the same name would break the links.
+        unique: list[BibItem] = []
+        keys: set[str] = set()
+        for it in items:
+            if it.key in keys:
+                self.warn(f"bibliography item '{it.key}' multiply defined; keeping the first")
+            else:
+                keys.add(it.key)
+                unique.append(it)
         for k in self.doc.cite_order:
-            if k not in {it.key for it in items}:
+            if k not in keys:
                 self.warn(f"citation '{k}' not found in thebibliography")
         natbib_label = re.compile(r"^(.*?)\s*\((\d{4}[a-z]?|n\.d\.)\)\s*(.*)$")
-        for i, it in enumerate(items, start=1):
+        for i, it in enumerate(unique, start=1):
             m = natbib_label.match(it.label) if it.label else None
             if m and self.family == "authoryear":
                 auth, year = m.group(1).strip() or m.group(3).strip(), m.group(2)

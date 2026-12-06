@@ -16,7 +16,7 @@ import datetime as _dt
 import os
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields, is_dataclass
 from pathlib import Path
 
 from ..model import (
@@ -310,6 +310,31 @@ _ENUM_FORMATS = {
     "roman": "lowerRoman",
     "Roman": "upperRoman",
 }
+
+
+def _bookmark_names(node: object) -> list[str]:
+    """Every bookmark that *node* defines, however deeply it is nested.
+
+    Bookmarks live in ``bookmarks`` fields (headings, captions, equation rows, ...) and
+    in :class:`Anchor` inlines (a ``\\label`` in a list item or in running text). The walk
+    is iterative, so a deeply nested document cannot exhaust the recursion limit here.
+    """
+    names: list[str] = []
+    stack: list[object] = [node]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, Anchor):
+            names.extend(item.names)
+        elif isinstance(item, list):
+            stack.extend(reversed(item))
+        elif is_dataclass(item):
+            for f in reversed(fields(item)):
+                value = getattr(item, f.name)
+                if f.name == "bookmarks":
+                    names.extend(value)
+                else:
+                    stack.append(value)
+    return names
 
 
 # ---------------------------------------------------------------------------
@@ -713,6 +738,12 @@ class LatexReader:
                 if out:
                     out.append(Text(" ", style))
                 out.extend(blk.inlines)
+            # A heading or caption holds running text only, so other blocks (a list in
+            # \section{...}) are dropped. Their \labels are registered all the same:
+            # keep the bookmarks so that a \ref to one still has a target.
+            names = list(blk.bookmarks) if isinstance(blk, Paragraph) else _bookmark_names(blk)
+            if names:
+                out.append(Anchor(names))
         return out
 
     def blocks(

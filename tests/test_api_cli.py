@@ -24,7 +24,7 @@ def example(tmp_path):
 def test_version_and_exports():
     assert loyaltex.__version__.count(".") == 2
     assert {"convert", "convert_string", "ConvertOptions"} <= set(loyaltex.__all__)
-    from loyaltex import math as lmath
+    import loyaltex.math as lmath
 
     assert callable(lmath.latex_to_omml)
     with pytest.raises(AttributeError):
@@ -70,6 +70,29 @@ def test_convert_kwargs_and_errors(example, tmp_path):
     assert loyaltex.convert(latin).output.exists()
     opts = loyaltex.ConvertOptions(timestamp=True)
     assert opts.writer_options().created
+
+
+def test_runaway_nesting_is_a_conversion_error(tmp_path, capsys):
+    # Found by fuzzing: nesting deeper than Python's recursion limit used to escape as a
+    # bare RecursionError from wherever the parser happened to be.
+    deep = r"\documentclass{article}\begin{document}%s\end{document}" % (
+        r"\footnote{" * 3000 + "x" + "}" * 3000
+    )
+    with pytest.raises(ConversionError, match="too deeply"):
+        loyaltex.convert_string(deep, options=loyaltex.ConvertOptions(tikz=False))
+    src = tmp_path / "deep.tex"
+    src.write_text(deep, encoding="utf-8")
+    assert main([str(src), "-q"]) == 1
+    assert "too deeply" in capsys.readouterr().err
+    assert not src.with_suffix(".docx").exists()
+    # Ordinary depths are unaffected, and macros that expand into themselves still stop
+    # at the expansion limit with a warning rather than an error.
+    fine = loyaltex.convert_string(
+        r"\newcommand{\x}{\x}\x" + "{" * 100 + "y" + "}" * 100,
+        options=loyaltex.ConvertOptions(tikz=False),
+    )
+    lint_docx(fine.data)
+    assert any("expansion limit" in w for w in fine.warnings)
 
 
 def test_timestamp_respects_source_date_epoch(monkeypatch):

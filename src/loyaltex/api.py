@@ -11,6 +11,8 @@ from __future__ import annotations
 import datetime as _dt
 import os
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -92,7 +94,24 @@ class ConversionResult:
 
 
 class ConversionError(RuntimeError):
-    """Raised when the input cannot be read."""
+    """Raised when the input cannot be read or is beyond what can be converted."""
+
+
+@contextmanager
+def _nesting_guard() -> Iterator[None]:
+    """Report runaway nesting as a :class:`ConversionError`.
+
+    The reader and writer are recursive, so groups, environments, arguments or macro
+    expansions nested hundreds deep (or a macro that expands into itself) exhaust
+    Python's recursion limit. TeX rejects such input too ("TeX capacity exceeded").
+    Equations already degrade on their own: one nested too deeply becomes plain text.
+    """
+    try:
+        yield
+    except RecursionError:
+        raise ConversionError(
+            "the document nests groups, environments or macro expansions too deeply to convert"
+        ) from None
 
 
 def _read_text(path: Path) -> str:
@@ -179,8 +198,9 @@ def convert(
     out = Path(output) if output is not None else src.with_suffix(".docx")
     if out.resolve() == src.resolve():
         raise ConversionError("output would overwrite the input file")
-    doc, writer = _prepare(_read_text(src), src.parent, opts, None)
-    writer.write(out)
+    with _nesting_guard():
+        doc, writer = _prepare(_read_text(src), src.parent, opts, None)
+        writer.write(out)
     return ConversionResult(out, doc.warnings, writer.stats, time.perf_counter() - t0)
 
 
@@ -193,6 +213,7 @@ def convert_string(
 ) -> ConversionResult:
     """Convert LaTeX source held in memory; the .docx bytes are in ``result.data``."""
     t0 = time.perf_counter()
-    doc, writer = _prepare(latex, base_dir, options or ConvertOptions(), bib_text)
-    data = writer.to_bytes()
+    with _nesting_guard():
+        doc, writer = _prepare(latex, base_dir, options or ConvertOptions(), bib_text)
+        data = writer.to_bytes()
     return ConversionResult(None, doc.warnings, writer.stats, time.perf_counter() - t0, data)

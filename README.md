@@ -42,6 +42,7 @@ converting.
 [![Bandit](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/bandit.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/bandit.yml)
 [![DevSkim](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/devskim.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/devskim.yml)
 [![OSSAR](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/ossar.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/ossar.yml)
+[![Fuzzing](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/fuzz.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/fuzz.yml)
 [![Dependency review](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/dependency-review.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/dependency-review.yml)
 [![Secret scanning](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/secrets-scan.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/secrets-scan.yml)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17442/badge)](https://www.bestpractices.dev/projects/17442)
@@ -302,6 +303,7 @@ release, so maintenance is automated:
 | [NVD remediation bot](.github/workflows/nvd-audit.yml) | daily, after the audit | opens or updates one pull request that pins the first fixed release of every vulnerable package in [`constraints/security.txt`](constraints/security.txt) (enforced in all workflows as `PIP_CONSTRAINT`), records minimum safe Python patch releases in [`SECURITY-ADVISORIES.md`](SECURITY-ADVISORIES.md), and runs CI on the result |
 | [CodeQL](.github/workflows/codeql.yml) | push / PR / weekly | static security analysis |
 | [Bandit](.github/workflows/bandit.yml), [DevSkim](.github/workflows/devskim.yml), [OSSAR](.github/workflows/ossar.yml) | push / PR / weekly | Python security lint, insecure-pattern scan and Microsoft's open-source analyzers, all reported to the Security tab |
+| [Fuzzing](.github/workflows/fuzz.yml) | push / PR / weekly | coverage-guided fuzzing with [Atheris](https://github.com/google/atheris) of the whole conversion, the BibTeX reader and the math translator, seeded from the test suite: any input must give a valid `.docx` or a clean error, never a crash or hang ([`fuzz/`](fuzz/)) |
 | [Documentation](.github/workflows/docs.yml) | push / PR | API reference built with pdoc (any warning fails) and published to [GitHub Pages](https://swaragthaikkandi.github.io/loyaltex/) |
 | [OpenSSF Scorecard](.github/workflows/scorecard.yml) | weekly | supply-chain security posture, published publicly |
 | [Secret scanning](.github/workflows/secrets-scan.yml) | push / PR | leaked credentials (TruffleHog) |
