@@ -46,6 +46,7 @@ converting.
 [![Dependency review](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/dependency-review.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/dependency-review.yml)
 [![Secret scanning](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/secrets-scan.yml/badge.svg)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/secrets-scan.yml)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17442/badge)](https://www.bestpractices.dev/projects/17442)
+[![OpenSSF Baseline](https://www.bestpractices.dev/projects/17442/baseline)](https://www.bestpractices.dev/projects/17442)
 [![Workflow Security](https://img.shields.io/github/actions/workflow/status/SwaragThaikkandi/loyaltex/workflow-security.yml?branch=main&label=Workflow%20Security)](https://github.com/SwaragThaikkandi/loyaltex/actions/workflows/workflow-security.yml)
 <!-- After registering the project at https://www.bestpractices.dev, add:
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/<ID>/badge)](https://www.bestpractices.dev/projects/<ID>) -->
