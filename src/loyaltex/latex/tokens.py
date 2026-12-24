@@ -180,10 +180,8 @@ class TokenStream:
         """Read tokens up to the ``}`` matching an already consumed ``{``."""
         depth = 1
         out: list[Tok] = []
-        while True:
-            t = self.next()
-            if t is None:
-                return out
+        while self._pending:
+            t = self._pending.pop()
             if t.kind == LB:
                 depth += 1
             elif t.kind == RB:
@@ -191,6 +189,21 @@ class TokenStream:
                 if depth == 0:
                     return out
             out.append(t)
+        # The hot path: find the end, then copy the group in one slice
+        toks, start = self._toks, self._i
+        for i in range(start, self._n):
+            kind = toks[i].kind
+            if kind == LB:
+                depth += 1
+            elif kind == RB:
+                depth -= 1
+                if depth == 0:
+                    self._i = i + 1
+                    out += toks[start:i]
+                    return out
+        self._i = self._n
+        out += toks[start:]
+        return out
 
     def read_arg(self) -> list[Tok]:
         """Read a mandatory argument: a brace group or a single token."""

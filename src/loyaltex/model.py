@@ -51,6 +51,8 @@ class Cite:
     pre: str = ""
     post: str = ""
     style: Style = PLAIN
+    names: str = ""  # apacite: "full" or "short" author lists; "" = full the first time
+    parts: list[Cite] = field(default_factory=list)  # biblatex \parencites{a}[p. 3]{b}
 
 
 @dataclass(slots=True)
@@ -213,6 +215,7 @@ class TitleBlock:
     title: list[Inline]
     authors: list[list[Inline]]
     date: list[Inline] | None
+    note: list[Block] = field(default_factory=list)  # the author note of an APA manuscript
 
 
 @dataclass(slots=True)
@@ -276,6 +279,20 @@ class LabelInfo:
 
 
 @dataclass(slots=True)
+class Apa:
+    """Layout of a document that uses one of the APA manuscript classes."""
+
+    edition: int = 7  # of the APA Publication Manual: 6 | 7
+    mode: str = "jou"  # man (manuscript) | stu (student paper) | jou | doc
+    running_head: str = ""
+
+    @property
+    def manuscript(self) -> bool:
+        """Double-spaced, with a title page and each part starting a new page."""
+        return self.mode in ("man", "stu")
+
+
+@dataclass(slots=True)
 class Meta:
     title: list[Inline] = field(default_factory=list)
     authors: list[list[Inline]] = field(default_factory=list)
@@ -285,6 +302,7 @@ class Meta:
     class_options: list[str] = field(default_factory=list)
     plain_title: str = ""
     plain_authors: str = ""
+    apa: Apa | None = None  # set for the apa6 and apa7 classes
 
 
 @dataclass(slots=True)
@@ -298,6 +316,10 @@ class Document:
     nocite_all: bool = False
     natbib_numbers: bool | None = None
     biblatex_style: str | None = None
+    natbib: bool = False  # \cite is textual, as natbib defines it
+    apacite: bool = False
+    sort_cites: bool = False
+    line_spacing: float | None = None  # from setspace: 1.5 | 2.0
     eq_within_section: bool = False
     float_within_section: bool = False
     paper: str | None = None

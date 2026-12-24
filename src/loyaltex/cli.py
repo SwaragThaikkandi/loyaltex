@@ -46,7 +46,11 @@ def _parser() -> argparse.ArgumentParser:
         choices=["numeric", "authoryear", "alpha"],
         help="override the citation style detected from the document",
     )
-    c.add_argument("--font", default=None, help="body font (default: Cambria)")
+    c.add_argument(
+        "--font",
+        default=None,
+        help="body font (default: Cambria; Times New Roman for an APA manuscript)",
+    )
     c.add_argument(
         "--math-font", default=None, help="OpenType math font for equations (default: Cambria Math)"
     )
@@ -55,7 +59,12 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="use Latin Modern Roman + Latin Modern Math (install the free GUST fonts)",
     )
-    c.add_argument("--font-size", type=float, default=11.0, help="body size in pt (default 11)")
+    c.add_argument(
+        "--font-size",
+        type=float,
+        default=None,
+        help="body size in pt (default 11; 12 for an APA manuscript)",
+    )
     c.add_argument("--paper", choices=["letter", "a4", "a5", "legal", "b5"], default=None)
     c.add_argument("--margin", type=float, default=1.0, help="page margin in inches")
     c.add_argument(
@@ -180,7 +189,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _convert(args: argparse.Namespace) -> int:
-    font = args.font or ("Latin Modern Roman" if args.latex_look else "Cambria")
+    font = args.font or ("Latin Modern Roman" if args.latex_look else None)
     math_font = args.math_font or ("Latin Modern Math" if args.latex_look else "Cambria Math")
     opts = ConvertOptions(
         bib=list(args.bib),

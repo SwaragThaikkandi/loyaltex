@@ -22,11 +22,52 @@ All notable changes to this project are documented here. The format follows
   find it. Verify a download against that file with
   `gh attestation verify <file> --bundle loyaltex-<version>.intoto.jsonl --repo SwaragThaikkandi/loyaltex`;
   the release workflow now does this for every distribution.
+- APA papers. The `apa7` and `apa6` classes (and the older `apa` and `apa6e`) are laid out
+  as the class prints them: title page with author line, numbered affiliations and author
+  note, `stu` lines, abstract, running head and page number in the page header, double
+  spacing in Times New Roman 12 pt, unnumbered APA headings with run-in lower levels,
+  `Table 1` / *Title* captions, notes, lettered appendices with `Table A1` numbering, two
+  columns in `jou` mode, and `mask`. Before, such a paper lost its authors, affiliations,
+  abstract, author note and keywords.
+- Citation commands of `apacite` (`\cite<see>[p. 3]{key}`, `\citeA`, `\citeNP`,
+  `\shortcite`, `\fullcite`…) and more of `biblatex` (`\parencites`, `\textcites`, `\cites`,
+  `\nptextcite`, starred forms, page prefixes: `[3]` gives `p. 3`).
+- `csquotes`: `\enquote`, `\textquote`, `\textcquote`, `\blockquote`, `\blockcquote` and
+  `displaycquote`, with the quotation marks of the `babel` language.
+- R Markdown manuscripts: the LaTeX of `papaja` and of pandoc's citeproc, whose citations
+  become links to their entry in the reference list.
+- `setspace` line spacing, `\abstract{...}` as a command, table notes without `\item`, and
+  filler text (`\lipsum`, `\blindtext`), which left templates empty.
 - Fuzzing: Atheris fuzz targets for the whole conversion, BibTeX parsing and reference
   formatting, and LaTeX math to OMML (`fuzz/`), seeded from the examples and the test
   suite, run for two minutes per target on every change and half an hour weekly.
 
 ### Fixed
+- Macros that call themselves and double each time (`\newcommand{\a}{x\a\a}`, and the many
+  forms the fuzzer finds by mangling a `\newcommand`), or that build a "billion laughs",
+  used up gigabytes of memory and minutes of time. What macros, environments and repeated
+  `\input`s may produce is now limited in proportion to the document; past the limit the
+  rest is left out with a warning. This is what made the Fuzzing workflow fail.
+- Numbers no document can mean, such as `*{999999999}{c}`, a huge `\multicolumn`, `start=` or
+  argument count, an integer of thousands of digits, or an `rgb` colour out of range,
+  crashed the conversion or exhausted the memory. So did `#²` in a macro (`²` is a digit to
+  Python), and unclosed `\iffalse`s or thousands of nested braces took quadratic time.
+- A `\label` in an unnumbered caption (`\caption*`) lost its bookmark, so `\ref` to it showed
+  "Error! Reference source not found." in Word. The writer now also checks at the end that
+  every label has a target, whatever became of the place it was in. Found by fuzzing.
+- Author-year citations: `\cite` is `(Knuth, 1986)` unless `natbib` makes it textual; works
+  of the same authors share their name (`Smith & Doe, 2019, 2020`); page notes go inside
+  the parentheses; `sortcites` is respected.
+- APA references: titles in sentence case with subtitles, chapter editors as
+  `In M. B. Jones & T. Hall (Eds.)`, edition, volume and pages in one parenthesis, `in press`,
+  full dates for web pages, suffixes (`King, M. L., Jr.`), and names with a prefix under
+  the prefix (`von Davier` under V).
+- `\ref` to an unnumbered section shows its title instead of `?`; centred paragraphs and
+  figures no longer have a first-line indent; a space after `\\` is ignored.
+- A `longtable` repeated the header meant for its following pages, "Table 1 continued"
+  included, between its rows, and lost the number of its caption.
+- Text after an `\input` file with its own `\begin{document}…\end{document}` was left out,
+  and the `\documentclass` of that file replaced the one of the paper.
 - A document nested deeper than Python's recursion limit (around a thousand levels of
   groups, environments or arguments, or a macro that expands into a group containing
   itself) now raises `ConversionError` with a clear message, and the CLI exits with
@@ -66,6 +107,8 @@ All notable changes to this project are documented here. The format follows
   expands up to the expansion limit. Found by fuzzing.
 
 ### Changed
+- `ConvertOptions.font` and `font_size` default to `None`: Cambria 11 pt as before, or Times
+  New Roman 12 pt for an APA manuscript.
 - The release workflow only runs for package version tags (`v1.2.3`, `v1.2.3rc1`), so a
   moving action tag such as `v1` can never start a PyPI release.
 
