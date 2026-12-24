@@ -60,6 +60,6 @@ Listed for transparency; not counted.
 
 | CVE | Severity | CVSS | Component | Version | Fixed in | Action |
 |---|---|---|---|---|---|---|
-| [CVE-2018-20225](https://nvd.nist.gov/vuln/detail/CVE-2018-20225) | HIGH | 7.8 | pip | 26.3 | not yet |  |
+| [CVE-2018-20225](https://nvd.nist.gov/vuln/detail/CVE-2018-20225) | HIGH | 7.8 | pip | 26.3.1 | not yet |  |
 
 Check your own installation with `loyaltex audit`.
