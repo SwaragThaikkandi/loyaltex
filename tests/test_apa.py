@@ -191,14 +191,20 @@ def test_references(make_docx):
     assert refs == [
         "Adams, A., Brown, B., & Clark, C. (2018). Attention and load. Cognition, 5, e123.",
         "Kay, A., & Lee, B. (Eds.). (2010). The big book (3rd ed., Vol. 2). Wiley.",
-        "Lee, K. (2015). Memory in context. In M. B. Jones & T. Hall (Eds.), Handbook of "
-        "memory (2nd ed., Vol. 2, pp. 33–58). Oxford University Press.",
-        "Smith, J. A., & Doe, J. (2019). The effect of GPU loads on working memory: A review. "
-        "Journal of Experimental Psychology, 12(3), 100–120. https://doi.org/10.1037/xge0000001",
+        (
+            "Lee, K. (2015). Memory in context. In M. B. Jones & T. Hall (Eds.), Handbook of "
+            "memory (2nd ed., Vol. 2, pp. 33–58). Oxford University Press."
+        ),
+        (
+            "Smith, J. A., & Doe, J. (2019). The effect of GPU loads on working memory: A review. "
+            "Journal of Experimental Psychology, 12(3), 100–120. https://doi.org/10.1037/xge0000001"
+        ),
         "Smith, J. A., & Doe, J. (2020a). Another study. Psychological Bulletin, 146, 1–20.",
         "Smith, J. A., & Doe, J. (2020b). Yet another study. Psychological Bulletin, 147, 21–40.",
-        "World Health Organization. (2022, March 2). Depression fact sheet. "
-        "https://www.who.int/depression",
+        (
+            "World Health Organization. (2022, March 2). Depression fact sheet. "
+            "https://www.who.int/depression"
+        ),
         "Zed, A. (in press). Undated work. J.",
     ]
 
