@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from ..xmlutil import attr, esc
+from ..model import Apa
+from ..xmlutil import attr, esc, t_elem
 
 # XML namespace names are identifiers, not addresses: nothing is ever fetched from them,
 # and Word only accepts these exact http:// strings. DevSkim's insecure-URL rule
@@ -34,7 +35,11 @@ ABS_ENUM = 3
 
 
 def content_types(
-    media_exts: set[str], has_footnotes: bool, has_sources: bool, has_footer: bool = True
+    media_exts: set[str],
+    has_footnotes: bool,
+    has_sources: bool,
+    has_footer: bool = True,
+    headers: list[str] | None = None,
 ) -> str:
     defaults = [
         '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>',
@@ -64,6 +69,7 @@ def content_types(
             "application/vnd.openxmlformats-officedocument.extended-properties+xml",
         ),
     ]
+    overrides += [(f"/word/{name}", wml + "header+xml") for name in headers or []]
     if has_footer:
         overrides.append(("/word/footer1.xml", wml + "footer+xml"))
     if has_footnotes:
@@ -204,8 +210,13 @@ def styles(
     mono: str = "Consolas",
     sans: str = "Calibri",
     link_color: str | None = None,
+    line_spacing: float | None = None,
+    apa: Apa | None = None,
+    numbered: bool = True,
 ) -> str:
+    """The style sheet; *line_spacing* is for the text, not for tables, captions and notes."""
     f = attr(font)
+    line = int(240 * line_spacing) if line_spacing else 264
     hs = int(round(size_pt * 2))
 
     def sz(rel: float) -> str:
@@ -225,7 +236,8 @@ def styles(
         f'<w:rFonts w:ascii="{f}" w:hAnsi="{f}" w:eastAsia="{f}" w:cs="{f}"/>'
         f'<w:sz w:val="{hs}"/><w:szCs w:val="{hs}"/>'
         '<w:lang w:val="en-US" w:eastAsia="en-US" w:bidi="ar-SA"/></w:rPr></w:rPrDefault>'
-        '<w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="264" w:lineRule="auto"/>'
+        '<w:pPrDefault><w:pPr><w:spacing w:after="120" '
+        f'w:line="{line}" w:lineRule="auto"/>'
         "</w:pPr></w:pPrDefault></w:docDefaults>",
         '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/>'
         "<w:qFormat/></w:style>",
@@ -348,7 +360,16 @@ def styles(
             "caption",
             based="Normal",
             nxt="BodyText",
-            ppr='<w:spacing w:before="120" w:after="240"/><w:jc w:val="center"/>',
+            ppr='<w:spacing w:before="120" w:after="240" w:line="264" w:lineRule="auto"/>'
+            '<w:jc w:val="center"/>',
+            rpr=sz(0.92),
+        ),
+        _style(
+            "TableNote",
+            "Table Note",
+            based="Normal",
+            nxt="BodyText",
+            ppr='<w:spacing w:before="60" w:after="60" w:line="240" w:lineRule="auto"/>',
             rpr=sz(0.92),
         ),
         _style(
@@ -427,9 +448,128 @@ def styles(
             ppr="",
             rpr=sz(0.95),
         ),
-        "</w:styles>",
     ]
-    return "".join(out)
+    if apa is not None:
+        own = _apa_styles(apa, "".join(heading_numpr.values()) if numbered else "")
+        out = [x for x in out if _style_id(x) not in own] + list(own.values())
+    return "".join(out) + "</w:styles>"
+
+
+def _style_id(xml: str) -> str:
+    return xml.partition('w:styleId="')[2].partition('"')[0]
+
+
+def _apa_styles(apa: Apa, heading_numpr: str) -> dict[str, str]:
+    """The styles that the APA Publication Manual defines otherwise, by style id."""
+    seventh = apa.edition >= 7
+    bold, italic = "<w:b/><w:bCs/>", "<w:i/><w:iCs/>"
+    title = bold if seventh else ""  # the sixth edition sets titles in regular type
+    center, left = '<w:jc w:val="center"/>', '<w:jc w:val="left"/>'
+    indent = f'<w:ind w:firstLine="{720 if apa.manuscript else 360}"/>'  # as in Body Text
+    keep = "<w:keepNext/><w:keepLines/>"
+    man = apa.manuscript
+    gap = (
+        '<w:spacing w:before="0" w:after="0"/>'
+        if man
+        else '<w:spacing w:before="160" w:after="60"/>'
+    )
+    # The lower headings start a paragraph of the text, so they are set like one
+    run_in = '<w:spacing w:before="0" w:after="0"/>' + indent
+    run_in += left if man else '<w:jc w:val="both"/>'
+    levels = {
+        1: (gap + center, bold),
+        2: (gap + left, bold),
+        3: (gap + left, bold + italic) if seventh else (run_in, bold),
+        4: (run_in, bold) if seventh else (run_in, bold + italic),
+        5: (run_in, bold + italic) if seventh else (run_in, italic),
+        6: (run_in, italic),
+    }
+    numpr = heading_numpr.split("</w:numPr>")
+    own = []
+    for lv, (position, look) in levels.items():
+        own.append(
+            _style(
+                f"Heading{lv}",
+                f"heading {lv}",
+                based="Normal",
+                nxt="BodyText",
+                ppr=keep
+                + (numpr[lv - 1] + "</w:numPr>" if lv < len(numpr) else "")
+                + position
+                + f'<w:outlineLvl w:val="{lv - 1}"/>',
+                rpr=look,
+            )
+        )
+
+    def headline(sid: str, name: str) -> str:
+        return _style(sid, name, based="Normal", nxt="BodyText", ppr=keep + gap + center, rpr=title)
+
+    own += [
+        headline("AppendixLabel", "Appendix Label"),
+        headline("ReferencesTitle", "References Title"),
+        _style(
+            "AuthorNoteTitle",
+            "Author Note Title",
+            rpr=title,
+            based="Normal",
+            nxt="AuthorNote",
+            ppr=keep + f'<w:spacing w:before="{1440 if man else 120}" w:after="0"/>' + center,
+        ),
+        _style("AuthorNote", "Author Note", based="BodyText"),
+        _style(
+            "Caption",
+            "caption",
+            based="Normal",
+            nxt="BodyText",
+            ppr='<w:spacing w:before="120" w:after="120"/>' + left,
+        ),
+    ]
+    if man:  # everything is double-spaced, flush left and in one size
+        own += [
+            _style("BodyText", "Body Text", based="Normal", ppr=gap + indent + left),
+            _style(
+                "Title",
+                "Title",
+                based="Normal",
+                nxt="Author",
+                rpr=title,
+                ppr='<w:keepNext/><w:spacing w:before="1920" w:after="480"/>' + center,
+            ),
+            headline("TextTitle", "Text Title"),
+            _style("Author", "Author", based="Normal", ppr=gap + center),
+            headline("AbstractTitle", "Abstract Title"),
+            _style("Abstract", "Abstract", based="Normal", ppr=gap + left),
+            _style("Keywords", "Keywords", based="Normal", ppr=gap + indent + left),
+            _style("Compact", "Compact", based="Normal", ppr=gap + left),
+            _style(
+                "TableNote",
+                "Table Note",
+                based="Normal",
+                nxt="BodyText",
+                ppr='<w:spacing w:before="0" w:after="240"/>' + left,
+            ),
+            _style(
+                "Quote",
+                "Quote",
+                based="Normal",
+                nxt="BodyText",
+                ppr=gap + '<w:ind w:left="720"/>' + left,
+            ),
+            _style("ListParagraph", "List Paragraph", based="Normal", ppr=gap + left),
+            _style(
+                "Bibliography",
+                "Bibliography",
+                based="Normal",
+                ppr=gap + '<w:ind w:left="720" w:hanging="720"/>' + left,
+            ),
+            _style(
+                "Header",
+                "header",
+                based="Normal",
+                ppr='<w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>',
+            ),
+        ]
+    return {_style_id(x): x for x in own}
 
 
 def _lvl(
@@ -501,10 +641,14 @@ def list_abstract(aid: int, kind: str, custom: tuple[int, str, str, str] | None 
     )
 
 
-def numbering(extra_abstracts: list[str], nums: list[tuple[int, int, int, int]]) -> str:
+def numbering(
+    extra_abstracts: list[str],
+    nums: list[tuple[int, int, int, int]],
+    numbered_headings: bool = True,
+) -> str:
     """``nums`` = [(numId, abstractId, ilvl, start)] for list instances (numId >= 4)."""
     absn = [
-        _heading_abstract(ABS_HEADINGS, "decimal", True),
+        _heading_abstract(ABS_HEADINGS, "decimal", numbered_headings),
         _heading_abstract(ABS_APPENDIX, "upperLetter", False),
         list_abstract(ABS_BULLETS, "bullet"),
         list_abstract(ABS_ENUM, "enum"),
@@ -541,11 +685,27 @@ def footnotes(items: list[str]) -> str:
     return XML_DECL + f"<w:footnotes {DOC_NS}>" + sep + "".join(items) + "</w:footnotes>"
 
 
+_PAGE = (
+    '<w:r><w:fldChar w:fldCharType="begin"/></w:r>'
+    '<w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>'
+    '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r>'
+    '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
+)
+
+
+def header(text: str, page_number: bool, width: int) -> str:
+    """The running head at the left and the page number at the right margin."""
+    return (
+        XML_DECL + f'<w:hdr {DOC_NS}><w:p><w:pPr><w:pStyle w:val="Header"/>'
+        f'<w:tabs><w:tab w:val="right" w:pos="{width}"/></w:tabs></w:pPr>'
+        f"<w:r>{t_elem(text)}</w:r>"
+        + (f"<w:r><w:tab/></w:r>{_PAGE}" if page_number else "")
+        + "</w:p></w:hdr>"
+    )
+
+
 def footer() -> str:
     return (
         XML_DECL + f'<w:ftr {DOC_NS}><w:p><w:pPr><w:pStyle w:val="Footer"/></w:pPr>'
-        '<w:r><w:fldChar w:fldCharType="begin"/></w:r>'
-        '<w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>'
-        '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r>'
-        '<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p></w:ftr>'
+        f"{_PAGE}</w:p></w:ftr>"
     )

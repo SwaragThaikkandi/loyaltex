@@ -24,6 +24,7 @@ import tempfile
 import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from itertools import zip_longest
 from pathlib import Path
 from typing import BinaryIO
 
@@ -84,9 +85,9 @@ _NUMPR_OFF = '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="0"/></w:numPr>'
 
 @dataclass(slots=True)
 class WriterOptions:
-    font: str = "Cambria"
+    font: str | None = None  # None: Cambria, or Times New Roman for an APA manuscript
     math_font: str = "Cambria Math"
-    font_size: float = 11.0
+    font_size: float | None = None  # None: 11 pt, or 12 pt for an APA manuscript
     paper: str | None = None  # letter | a4 ... (default: document class option or letter)
     margin_in: float = 1.0
     link_color: str | None = None
@@ -129,6 +130,10 @@ class DocxWriter:
         self.doc = doc
         self.engine = engine
         self.opts = options or WriterOptions()
+        self.apa = doc.meta.apa
+        self.manuscript = self.apa is not None and self.apa.manuscript
+        self.font = self.opts.font or ("Times New Roman" if self.manuscript else "Cambria")
+        self.font_size = self.opts.font_size or (12.0 if self.manuscript else 11.0)
         self._warn = warn or doc.warnings.append
         custom_font = self.opts.math_font if self.opts.math_font != "Cambria Math" else None
         self.math = MathConverter(font=custom_font, warn=self._warn)
@@ -138,6 +143,7 @@ class DocxWriter:
         self._media_by_path: dict[str, str] = {}
         self.footnotes: list[str] = []
         self._bm = 0
+        self._bm_written: set[str] = set()
         self._docpr = 0
         self.nums: list[tuple[int, int, int, int]] = []
         self.extra_abs: list[str] = []
@@ -148,7 +154,8 @@ class DocxWriter:
         self._bib_names = BookmarkNamer()
         self._bib_written = False
         self._bib_bm: dict[str, str] = {}
-        self._rpr_cache: dict[tuple[Style, str | None], str] = {}
+        self._rpr_cache: dict[tuple[Style, str | None, bool], str] = {}
+        self._after_heading = False  # in the text that a run-in heading starts
         paper = (self.opts.paper or doc.paper or "letter").lower()
         self.page_w, self.page_h = _PAPER.get(paper, _PAPER["letter"])
         self.margin = int(self.opts.margin_in * 1440)
@@ -170,6 +177,12 @@ class DocxWriter:
         for i, h in enumerate(self._headings, start=1):
             if h.level <= 3:
                 self._toc_bm[id(h)] = f"_Toc{i:08d}"
+        # APA headings carry no numbers (unless the document asks for them with secnumdepth);
+        # only an appendix has a letter, and that only when there are several.
+        self._appendices = sum(h.appendix and h.level == 1 for h in self._headings)
+        self._unnumbered = self.apa is not None and not any(
+            h.numbered and not (h.appendix and h.level == 1) for h in self._headings
+        )
 
     # ------------------------------------------------------------------
     # public API
@@ -177,29 +190,45 @@ class DocxWriter:
     def build(self) -> dict[str, bytes]:
         """Return the package as ``{part name: bytes}`` (ordered)."""
         self._prepare_tikz()
-        body = self.blocks(self.doc.blocks)
+        n = self._full_width_blocks()
+        head = self.blocks(self.doc.blocks[:n])
+        body = self.blocks(self.doc.blocks[n:])
         if not body.endswith("</w:p>"):
-            body += "<w:p/>"
+            body += "<w:p></w:p>"
+        body = self._place_lost_labels(body)
         doc_rels = self.rels["document"]
         doc_rels.add("styles", "styles.xml")
         doc_rels.add("settings", "settings.xml")
         doc_rels.add("numbering", "numbering.xml")
         doc_rels.add("fontTable", "fontTable.xml")
-        footer_rid = doc_rels.add("footer", "footer1.xml") if self.opts.page_numbers else None
+        headers = self._headers()
+        has_footer = self.opts.page_numbers and not self.manuscript
         if self.footnotes:
             doc_rels.add("footnotes", "footnotes.xml")
         entries = self._source_entries()
         if entries:
             doc_rels.add("customXml", "../customXml/item1.xml")
-        sect = self.sect_pr(footer_rid)
+        refs = "".join(
+            f'<w:headerReference w:type="{typ}" r:id="{doc_rels.add("header", name)}"/>'
+            for name, (typ, _) in headers.items()
+        )
+        if has_footer:
+            rid = doc_rels.add("footer", "footer1.xml")
+            refs += f'<w:footerReference w:type="default" r:id="{rid}"/>'
+        cols = 2 if self.doc.twocolumn else 1
+        if head:  # a section of its own, which takes the page's footer with it
+            head += f"<w:p><w:pPr>{self.sect_pr(refs, 1)}</w:pPr></w:p>"
+            sect = self.sect_pr('<w:type w:val="continuous"/>', cols)
+        else:
+            sect = self.sect_pr(refs, cols, first_page=len(headers) > 1)
         document = (
-            parts.XML_DECL + f"<w:document {parts.DOC_NS}><w:body>{body}{sect}"
+            parts.XML_DECL + f"<w:document {parts.DOC_NS}><w:body>{head}{body}{sect}"
             "</w:body></w:document>"
         )
         out: dict[str, bytes] = {}
         exts = {name.rsplit(".", 1)[1] for name in self.media}
         out["[Content_Types].xml"] = parts.content_types(
-            exts, bool(self.footnotes), bool(entries), self.opts.page_numbers
+            exts, bool(self.footnotes), bool(entries), has_footer, list(headers)
         ).encode()
         out["_rels/.rels"] = parts.root_rels().encode()
         meta = self.doc.meta
@@ -210,16 +239,25 @@ class DocxWriter:
         out["word/document.xml"] = document.encode()
         out["word/_rels/document.xml.rels"] = parts.rels_xml(doc_rels.items).encode()
         out["word/styles.xml"] = parts.styles(
-            self.opts.font, self.opts.font_size, link_color=self.opts.link_color
+            self.font,
+            self.font_size,
+            link_color=self.opts.link_color,
+            line_spacing=2.0 if self.manuscript else self.doc.line_spacing,
+            apa=self.apa,
+            numbered=not self._unnumbered,
         ).encode()
         out["word/settings.xml"] = parts.settings(
             self.opts.math_font, bool(self.footnotes), self.opts.update_fields
         ).encode()
-        out["word/numbering.xml"] = parts.numbering(self.extra_abs, self.nums).encode()
-        out["word/fontTable.xml"] = parts.font_table(
-            [self.opts.font, self.opts.math_font, "Consolas", "Calibri"]
+        out["word/numbering.xml"] = parts.numbering(
+            self.extra_abs, self.nums, not self._unnumbered
         ).encode()
-        if self.opts.page_numbers:
+        out["word/fontTable.xml"] = parts.font_table(
+            [self.font, self.opts.math_font, "Consolas", "Calibri"]
+        ).encode()
+        for name, (_, text) in headers.items():
+            out[f"word/{name}"] = parts.header(text, self.opts.page_numbers, self.text_w).encode()
+        if has_footer:
             out["word/footer1.xml"] = parts.footer().encode()
         if self.footnotes:
             out["word/footnotes.xml"] = parts.footnotes(self.footnotes).encode()
@@ -276,12 +314,51 @@ class DocxWriter:
             if r.key in self.engine.entries
         ]
 
+    def _full_width_blocks(self) -> int:
+        """How many blocks an APA journal paper sets above its two columns."""
+        if self.apa is None or not self.doc.twocolumn:
+            return 0
+        n = 0
+        for blk in self.doc.blocks:
+            keywords = isinstance(blk, Paragraph) and blk.style == "Keywords"
+            if not keywords and not isinstance(blk, (TitleBlock, Abstract)):
+                break
+            n += 1
+        return n
+
+    def _headers(self) -> dict[str, tuple[str, str]]:
+        """The page headers of an APA manuscript: part name -> (page type, running head)."""
+        if self.apa is None or not self.manuscript:
+            return {}
+        head = self.apa.running_head
+        if not head and not self.opts.page_numbers:
+            return {}
+        headers = {"header1.xml": ("default", head)}
+        if head and self.apa.edition < 7:
+            headers["header2.xml"] = ("first", "Running head: " + head)
+        return headers
+
+    def _place_lost_labels(self, body: str) -> str:
+        """Give every label a target, whatever became of the place it was in.
+
+        Word shows "Error! Reference source not found." for a reference to a bookmark that
+        does not exist, so a label whose place was not written moves to the end of the text.
+        """
+        lost = {i.bookmark: k for k, i in self.doc.labels.items()}
+        lost = {bm: k for bm, k in lost.items() if bm not in self._bm_written}
+        if not lost:
+            return body
+        for key in lost.values():
+            self.warn(f"label '{key}' has no place in the Word document; its links go to the end")
+        return body.removesuffix("</w:p>") + "".join(self.bookmarks(list(lost))) + "</w:p>"
+
     def bookmarks(self, names: list[str]) -> tuple[str, str]:
         if not names:
             return "", ""
         starts, ends = [], []
         for n in names:
             self._bm += 1
+            self._bm_written.add(n)
             starts.append(f'<w:bookmarkStart w:id="{self._bm}" w:name="{attr(n)}"/>')
             ends.append(f'<w:bookmarkEnd w:id="{self._bm}"/>')
         return "".join(starts), "".join(reversed(ends))
@@ -305,12 +382,17 @@ class DocxWriter:
         spacing: str = "",
         bookmarks: list[str] | None = None,
         shading: str = "",
+        page_break: bool = False,
+        runs_on: bool = False,
     ) -> str:
+        """A paragraph; with *runs_on* the next one continues on the same line."""
         ppr = []
         if style:
             ppr.append(f'<w:pStyle w:val="{style}"/>')
         if keep_next:
             ppr.append("<w:keepNext/>")
+        if page_break:
+            ppr.append("<w:pageBreakBefore/>")
         if numpr:
             ppr.append(numpr)
         if shading:
@@ -321,6 +403,8 @@ class DocxWriter:
             ppr.append(ind)
         if jc:
             ppr.append(f'<w:jc w:val="{jc}"/>')
+        if runs_on:  # what Word calls a style separator
+            ppr.append("<w:rPr><w:vanish/><w:specVanish/></w:rPr>")
         if self._fnref_pending:
             self._fnref_pending = False
             content = (
@@ -332,7 +416,7 @@ class DocxWriter:
         return f"<w:p>{pp}{bs}{content}{be}</w:p>"
 
     def rpr(self, style: Style, rstyle: str | None = None) -> str:
-        key = (style, rstyle)
+        key = (style, rstyle, self._after_heading)
         cached = self._rpr_cache.get(key)
         if cached is not None:
             return cached
@@ -345,8 +429,12 @@ class DocxWriter:
             r.append('<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/>')
         if style.bold:
             r.append("<w:b/><w:bCs/>")
+        elif self._after_heading:  # LibreOffice sets such text in the style of the heading
+            r.append('<w:b w:val="0"/><w:bCs w:val="0"/>')
         if style.italic:
             r.append("<w:i/><w:iCs/>")
+        elif self._after_heading:
+            r.append('<w:i w:val="0"/><w:iCs w:val="0"/>')
         if style.smallcaps:
             r.append("<w:smallCaps/>")
         if style.strike:
@@ -354,7 +442,7 @@ class DocxWriter:
         if style.color:
             r.append(f'<w:color w:val="{style.color}"/>')
         if style.size:
-            hp = max(2, int(round(self.opts.font_size * style.size * 2)))
+            hp = max(2, int(round(self.font_size * style.size * 2)))
             r.append(f'<w:sz w:val="{hp}"/><w:szCs w:val="{hp}"/>')
         if style.underline:
             r.append('<w:u w:val="single"/>')
@@ -392,6 +480,12 @@ class DocxWriter:
 
     def number_field(self, number: str, seq: str, within: bool, style: Style = Style()) -> str:
         """A caption/equation number as Word SEQ (+STYLEREF) fields with cached values."""
+        lettered = re.fullmatch(r"([A-Z])(\d+)", number) if self.apa else None
+        if lettered:  # Table A1, in the appendix of an APA paper: a sequence per appendix
+            letter, n = lettered.groups()
+            return self.run(letter, style) + self.field(
+                f" SEQ {seq}_{letter} \\* ARABIC ", n, style
+            )
         if within and "." in number:
             prefix, n = number.rsplit(".", 1)
             return (
@@ -428,7 +522,7 @@ class DocxWriter:
             elif t is Image:
                 out.append(self.image(node))  # type: ignore[arg-type]
             elif t is Anchor:
-                bs, be = self.bookmarks(node.names)  # type: ignore[union-attr]
+                bs, be = self.bookmarks(node.names)  # type: ignore[union-attr,arg-type]
                 out.append(bs + be)
         return "".join(out)
 
@@ -470,7 +564,18 @@ class DocxWriter:
             return self.field(
                 f" PAGEREF {info.bookmark} \\h \\* MERGEFORMAT ", "?", r.style, "CrossReference"
             )
-        if info.kind in ("section", "chapter", "appendix") and info.number:
+        if not info.number and info.title:  # an unnumbered section: its title says more than "?"
+            return self.link(Link("#" + r.label, [Text(info.title, r.style)]))
+        if info.kind == "appendix" and self._unnumbered:
+            # The letter is a SEQ field, or is not printed at all when there is one appendix
+            core = (
+                self.field(
+                    f" REF {info.bookmark} \\h \\* MERGEFORMAT ", num, r.style, "CrossReference"
+                )
+                if self._appendices > 1
+                else self.link(Link("#" + r.label, [Text(num, r.style)]))
+            )
+        elif info.kind in ("section", "chapter", "appendix") and info.number:
             core = self.field(
                 f" REF {info.bookmark} \\w \\h \\* MERGEFORMAT ", num, r.style, "CrossReference"
             )
@@ -510,8 +615,9 @@ class DocxWriter:
 
     def link(self, lk: Link) -> str:
         url = lk.url
+        rstyle = "CrossReference" if url.startswith("#") else "Hyperlink"
         inner = "".join(
-            self.run(t.text, t.style, "Hyperlink") if isinstance(t, Text) else self.inlines([t])
+            self.run(t.text, t.style, rstyle) if isinstance(t, Text) else self.inlines([t])
             for t in lk.children
         )
         if url.startswith("#"):
@@ -605,8 +711,8 @@ class DocxWriter:
             "pt": 12700,
             "bp": 12700,
             "pc": 152400,
-            "em": int(self.opts.font_size * 12700),
-            "ex": int(self.opts.font_size * 6350),
+            "em": int(self.font_size * 12700),
+            "ex": int(self.font_size * 6350),
         }
         return int(factor * per[unit])
 
@@ -767,8 +873,26 @@ class DocxWriter:
         self, blocks: list[Block], default_style: str | None = None, list_depth: int = 0
     ) -> str:
         out: list[str] = []
-        for blk in blocks:
-            out.append(self.block(blk, default_style, list_depth))
+        runs_on = False
+        for blk, after in zip_longest(blocks, blocks[1:]):
+            if isinstance(blk, Paragraph):
+                outer, self._after_heading = self._after_heading, runs_on
+                prefix = self.run(" ") if runs_on else ""
+                out.append(self.paragraph(blk, default_style, prefix=prefix))
+                self._after_heading, runs_on = outer, False
+            elif isinstance(blk, Heading):
+                runs_on = (
+                    self._is_run_in(blk)
+                    and isinstance(after, Paragraph)
+                    and after.style is None
+                    and after.align is None
+                )
+                out.append(self.heading(blk, runs_on))
+            elif isinstance(blk, Table):
+                note = isinstance(after, Paragraph) and after.style == "TableNote"
+                out.append(self.table(blk, spacer=not note))
+            else:
+                out.append(self.block(blk, default_style, list_depth))
         return "".join(out)
 
     def block(self, blk: Block, default_style: str | None = None, list_depth: int = 0) -> str:
@@ -791,7 +915,7 @@ class DocxWriter:
         if isinstance(blk, TitleBlock):
             return self.title(blk)
         if isinstance(blk, Abstract):
-            head = self.p(self.run("Abstract"), style="AbstractTitle")
+            head = self.p(self.run("Abstract"), style="AbstractTitle", page_break=self.manuscript)
             return head + self.blocks(blk.blocks, "Abstract")
         if isinstance(blk, Bibliography):
             return self.bibliography(blk)
@@ -822,7 +946,8 @@ class DocxWriter:
         elif default_style:
             style = default_style
         else:
-            style = "FirstParagraph" if p.first else "BodyText"
+            # center, flushleft and \\raggedright set the first-line indent to zero
+            style = "FirstParagraph" if p.first or p.align else "BodyText"
         jc = {"center": "center", "left": "left", "right": "right", "both": "both"}.get(
             p.align or ""
         )
@@ -836,11 +961,32 @@ class DocxWriter:
             keep_next=keep_next,
             bookmarks=p.bookmarks,
             spacing=spacing,
+            page_break=self.manuscript and style == "TextTitle",
         )
 
-    def heading(self, h: Heading) -> str:
+    def _is_run_in(self, h: Heading) -> bool:
+        """APA's lower headings start the first line of their text."""
+        return self.apa is not None and h.level >= (4 if self.apa.edition >= 7 else 3)
+
+    def _appendix_label(self, h: Heading) -> str:
+        """The line above the title of an APA appendix: "Appendix", or "Appendix B"."""
+        bs, be = self.bookmarks(h.bookmarks)
+        content = self.run("Appendix") + bs + be
+        if self._appendices > 1:
+            letter = self.field(" SEQ Appendix \\* ALPHABETIC ", h.number)
+            content = self.run("Appendix ") + bs + letter + be
+        return self.p(content, style="AppendixLabel", page_break=self.manuscript)
+
+    def heading(self, h: Heading, runs_on: bool = False) -> str:
         lvl = min(max(h.level, 1), 6)
-        if not h.numbered:
+        label = ""
+        bookmarks = h.bookmarks
+        if self._unnumbered:
+            numpr = ""
+            if h.numbered:
+                label = self._appendix_label(h)
+                bookmarks = []
+        elif not h.numbered:
             numpr = _NUMPR_OFF if lvl <= 3 else ""
         elif h.appendix:
             numpr = (
@@ -855,11 +1001,15 @@ class DocxWriter:
         else:
             numpr = ""
         toc = self._toc_bm.get(id(h))
-        return self.p(
-            self.inlines(h.inlines),
+        content = self.inlines(h.inlines)
+        if self._is_run_in(h) and _last_char(h.inlines) not in ".?!:":
+            content += self.run(".")
+        return label + self.p(
+            content,
             style=f"Heading{lvl}",
             numpr=numpr,
-            bookmarks=h.bookmarks + ([toc] if toc else []),
+            bookmarks=bookmarks + ([toc] if toc else []),
+            runs_on=runs_on,
         )
 
     def title(self, tb: TitleBlock) -> str:
@@ -870,6 +1020,9 @@ class DocxWriter:
             out.append(self.p(self.inlines(a), style="Author"))
         if tb.date:
             out.append(self.p(self.inlines(tb.date), style="Date"))
+        if tb.note:
+            out.append(self.p(self.run("Author Note"), style="AuthorNoteTitle"))
+            out.append(self.blocks(tb.note, "AuthorNote"))
         return "".join(out)
 
     def toc(self, t: TOC) -> str:
@@ -1079,17 +1232,17 @@ class DocxWriter:
         label = {"Figure": "Figure", "Table": "Table", "Algorithm": "Algorithm"}.get(
             cap.kind, cap.kind
         )
-        content = ""
+        st, sep = Style(), self.run(": ")
+        if self.apa and (self.apa.edition >= 7 or label != "Figure"):
+            # APA puts the title on a line of its own, below the number
+            st, sep = Style(bold=self.apa.edition >= 7), "<w:r><w:br/></w:r>"
+        elif self.apa:
+            st, sep = Style(italic=True), self.run(". ")
+        bs, be = self.bookmarks(cap.bookmarks)
+        content = bs + be  # \caption*: no number, but a \label in it still needs its target
         if cap.number:
-            within = self.doc.float_within_section
-            bs, be = self.bookmarks(cap.bookmarks)
-            content = (
-                self.run(label + " ")
-                + bs
-                + self.number_field(cap.number, label, within)
-                + be
-                + self.run(": ")
-            )
+            number = self.number_field(cap.number, label, self.doc.float_within_section, st)
+            content = self.run(label + " ", st) + bs + number + be + sep
         content += self.inlines(cap.inlines)
         return self.p(content, style="Caption", keep_next=keep_next)
 
@@ -1097,18 +1250,18 @@ class DocxWriter:
         out = []
         if f.caption is not None and f.caption_above:
             out.append(self.caption(f.caption, True))
-        for blk in f.blocks:
+        caption_below = f.caption is not None and not f.caption_above
+        for blk, after in zip_longest(f.blocks, f.blocks[1:]):
             if isinstance(blk, Paragraph):
-                out.append(
-                    self.paragraph(blk, keep_next=f.caption is not None and not f.caption_above)
-                )
+                note = isinstance(after, Paragraph) and after.style == "TableNote"
+                out.append(self.paragraph(blk, keep_next=caption_below or note))
             else:
                 out.append(self.block(blk))
         if f.caption is not None and not f.caption_above:
             out.append(self.caption(f.caption, False))
         return "".join(out)
 
-    def table(self, t: Table) -> str:
+    def table(self, t: Table, spacer: bool = True) -> str:
         self.stats["tables"] += 1
         ncols = max((sum(c.span for c in r.cells) for r in t.rows), default=len(t.aligns))
         ncols = max(ncols, 1)
@@ -1190,15 +1343,15 @@ class DocxWriter:
             self._in_cell = prev_in_cell
         tbl_pr = (
             '<w:tblPr><w:tblStyle w:val="AcademicTable"/><w:tblW w:w="0" w:type="auto"/>'
-            '<w:jc w:val="center"/><w:tblLook w:val="0000" w:firstRow="0" w:lastRow="0" '
+            f'<w:jc w:val="{"left" if self.apa else "center"}"/>'
+            '<w:tblLook w:val="0000" w:firstRow="0" w:lastRow="0" '
             'w:firstColumn="0" w:lastColumn="0" w:noHBand="1" w:noVBand="1"/></w:tblPr>'
         )
         tbl = f"<w:tbl>{tbl_pr}<w:tblGrid>{grid}</w:tblGrid>{''.join(rows_xml)}</w:tbl>"
-        if t.caption is None:
-            return tbl + self.p("", style="Compact")
-        if t.caption_above:
-            return self.caption(t.caption, True) + tbl + self.p("", style="Compact")
-        return tbl + self.caption(t.caption, False)
+        if t.caption is not None and not t.caption_above:
+            return tbl + self.caption(t.caption, False)
+        head = self.caption(t.caption, True) if t.caption is not None else ""
+        return head + tbl + (self.p("", style="Compact") if spacer else "")
 
     def theorem(self, th: Theorem) -> str:
         bs, be = self.bookmarks(th.bookmarks)
@@ -1254,7 +1407,12 @@ class DocxWriter:
             self.warn("more than one bibliography: the references are listed once, at the first")
             return ""
         self._bib_written = True
-        head = self.p(self.run(b.title), style="Heading1", numpr=_NUMPR_OFF)
+        head = self.p(
+            self.run(b.title),
+            style="ReferencesTitle" if self.apa else "Heading1",
+            numpr="" if self._unnumbered else _NUMPR_OFF,
+            page_break=self.manuscript,
+        )
         if self.engine is None or not self.engine.order:
             if self.doc.cite_order:
                 self.warn("no bibliography entries could be resolved")
@@ -1273,17 +1431,26 @@ class DocxWriter:
             out.append(self.p(content, style="Bibliography", ind=ind, bookmarks=[bm]))
         return "".join(out)
 
-    def sect_pr(self, footer_rid: str | None) -> str:
-        foot = f'<w:footerReference w:type="default" r:id="{footer_rid}"/>' if footer_rid else ""
+    def sect_pr(self, refs: str, columns: int = 1, first_page: bool = False) -> str:
+        """The page setup; it starts with *refs*, the references to headers and footers."""
         cols = (
-            '<w:cols w:num="2" w:space="720"/>' if self.doc.twocolumn else '<w:cols w:space="720"/>'
+            f'<w:cols w:num="{columns}" w:space="720"/>'
+            if columns > 1
+            else '<w:cols w:space="720"/>'
         )
         m = self.margin
         return (
-            f'<w:sectPr>{foot}<w:pgSz w:w="{self.page_w}" w:h="{self.page_h}"/>'
+            f'<w:sectPr>{refs}<w:pgSz w:w="{self.page_w}" w:h="{self.page_h}"/>'
             f'<w:pgMar w:top="{m}" w:right="{m}" w:bottom="{m}" w:left="{m}" w:header="720" '
-            f'w:footer="720" w:gutter="0"/>{cols}<w:docGrid w:linePitch="360"/></w:sectPr>'
+            f'w:footer="720" w:gutter="0"/>{cols}'
+            f'{"<w:titlePg/>" if first_page else ""}<w:docGrid w:linePitch="360"/></w:sectPr>'
         )
+
+
+def _last_char(inl: list[Inline]) -> str:
+    """The last character, a space if that is not text, "" if there is nothing."""
+    last = inl[-1] if inl else None
+    return last.text.rstrip()[-1:] if isinstance(last, Text) else " " * bool(inl)
 
 
 def _tikz_nodes(blocks: list[Block]) -> list[Tikz]:
@@ -1321,6 +1488,7 @@ def _tikz_nodes(blocks: list[Block]) -> list[Tikz]:
                 blk(b.blocks)
             elif isinstance(b, TitleBlock):
                 inl(b.title)
+                blk(b.note)
 
     blk(blocks)
     return found
