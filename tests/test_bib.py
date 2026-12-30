@@ -140,7 +140,9 @@ def test_authoryear_engine_disambiguation_and_modes():
     t = "".join(s.text for s in eng.cite(Cite(["knuth"], "t", "cf.", "ch. 2")))
     assert t == "Knuth (cf. 1986, ch. 2)"
     cite = "".join(s.text for s in eng.cite(Cite(["knuth"], "cite")))
-    assert cite == "Knuth (1986)"
+    assert cite == "(Knuth, 1986)"  # \cite is textual only with natbib
+    nat = CitationEngine(doc_with(["knuth"], bib_style="apalike", natbib=True), entries=entries())
+    assert "".join(s.text for s in nat.cite(Cite(["knuth"], "cite"))) == "Knuth (1986)"
     yp = "".join(s.text for s in eng.cite(Cite(["knuth", "x"], "yearpar", post="p. 1")))
     assert yp == "(1986; ?, p. 1)"
     assert "".join(s.text for s in eng.cite(Cite(["knuth"], "t_noparen"))) == "Knuth 1986"
@@ -171,13 +173,13 @@ def test_reference_formats():
     assert "Journal of Tests, 3(2), 10–20." in apa["smith2020"]
     assert "https://doi.org/10.1/abc" in apa["smith2020"]
     assert "(3rd ed.)" in apa["knuth"]
-    assert "In Ed, O., & Ed, T. (Eds.), Proc. Conf (pp. 1–2)" in apa["conf"]
+    assert "In O. Ed & T. Ed (Eds.), Proc. Conf (pp. 1–2)" in apa["conf"]
     assert "[Doctoral dissertation, MIT]" in apa["thesis"]
     assert "[Master's thesis, U]" in apa["ms"]
     assert "World Health Organization. (2015). Report (Report No. 7). WHO." in apa["tr"]
     assert "Online. Accessed. https://ex.org" in apa["web"]
     assert apa["conf"].startswith("van der Berg, H., Li, X., et al.")
-    assert apa["nodate"].startswith("Jr, Last, F.")  # BibTeX "von Last, Jr, First" form
+    assert apa["nodate"].startswith("Jr, F., Last.")  # BibTeX "von Last, Jr, First" form
     ieee = {k: _txt(format_ieee(v)) for k, v in e.items()}
     assert ieee["smith2020"].startswith("J. Smith and J. A. Doe, “A GPU study of things,” ")
     assert "vol. 3, no. 2, pp. 10–20, Mar. 2020. doi: 10.1/abc" in ieee["smith2020"]

@@ -31,9 +31,9 @@ class ConvertOptions:
 
     bib: list[PathLike] = field(default_factory=list)
     cite_style: str | None = None  # numeric | authoryear | alpha (default: from the document)
-    font: str = "Cambria"
+    font: str | None = None  # default: Cambria, or Times New Roman for an APA manuscript
     math_font: str = "Cambria Math"
-    font_size: float = 11.0
+    font_size: float | None = None  # default: 11 pt, or 12 pt for an APA manuscript
     paper: str | None = None
     margin_in: float = 1.0
     link_color: str | None = None

@@ -21,6 +21,14 @@ _MONTHS = {
     "nov": "November",
     "dec": "December",
 }
+_ISO_DATE = re.compile(r"\d{4}-(\d{2})(?:-(\d{2}))?$", re.A)
+_PUBSTATES = {
+    "inpress": "in press",
+    "forthcoming": "in press",
+    "inpreparation": "in preparation",
+    "submitted": "submitted",
+    "prepublished": "advance online publication",
+}
 _NAME_CHARS = re.compile(r"[A-Za-z0-9_:\-+./'!?&*@]+")
 _ENTRY_RE = re.compile(r"@\s*([A-Za-z]+)\s*([{(])")
 _KEY_RE = re.compile(r"[^,\s}]*")
@@ -79,8 +87,23 @@ class Entry:
         y = self.get("year")
         if not y:
             d = self.get("date")
-            y = d[:4] if d else ""
+            y = d[:4] if d else _PUBSTATES.get(self.get("pubstate").lower(), "")
         return y
+
+    @property
+    def month_day(self) -> str:
+        """``March 2`` or ``March`` from ``date`` (ISO) or ``month``; '' if unknown."""
+        m = _ISO_DATE.match(self.get("date"))
+        if m:
+            month, day = int(m.group(1)), int(m.group(2) or 0)
+        else:
+            name = self.get("month")
+            if not name.isdecimal():
+                return _MONTHS.get(name[:3].lower(), "") if len(name.split()) == 1 else name
+            month, day = int(name[:4]), 0
+        if not 1 <= month <= 12:
+            return ""
+        return list(_MONTHS.values())[month - 1] + (f" {day}" if 1 <= day <= 31 else "")
 
 
 class BibParseError(ValueError):

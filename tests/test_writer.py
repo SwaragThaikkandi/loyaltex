@@ -150,7 +150,7 @@ def test_options_change_output(make_docx):
     assert "footer1.xml" not in "".join(d.zip.namelist())
     assert "w:tooltip" not in d.document
     assert "dcterms:created" in d.part("docProps/core.xml")
-    assert "(Smith, 2020)" not in d.text() and "Smith (2020)" in d.text()
+    assert "(Smith, 2020)" in d.text()
 
 
 def test_twocolumn_and_unknown_paper(make_docx):

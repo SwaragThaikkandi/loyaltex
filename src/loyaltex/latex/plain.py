@@ -18,6 +18,10 @@ _KEEP_LAST = frozenset("href textcolor".split())
 
 _SPACES = re.compile(r"[ \t\n]+")
 
+# TeX's own limit on nested groups. Reading a group copies it, so without a limit a long
+# text in very many braces takes time proportional to length times depth.
+MAX_GROUP_DEPTH = 255
+
 
 def to_plain(src: str) -> str:
     """Return a readable Unicode rendering of a LaTeX fragment."""
@@ -30,7 +34,7 @@ def to_plain(src: str) -> str:
     return _SPACES.sub(" ", "".join(out)).strip()
 
 
-def _walk(ts: TokenStream, out: list[str], in_math: bool) -> None:
+def _walk(ts: TokenStream, out: list[str], in_math: bool, depth: int = 0) -> None:
     while True:
         t = ts.next()
         if t is None:
@@ -41,7 +45,8 @@ def _walk(ts: TokenStream, out: list[str], in_math: bool) -> None:
         elif k in (WS, PAR):
             out.append(" ")
         elif k == LB:
-            _walk(TokenStream(ts.read_group_body()), out, in_math)
+            if depth < MAX_GROUP_DEPTH:  # deeper braces are ignored, not their text
+                _walk(TokenStream(ts.read_group_body()), out, in_math, depth + 1)
         elif k == RB:
             continue
         elif k == MATH:
@@ -55,13 +60,13 @@ def _walk(ts: TokenStream, out: list[str], in_math: bool) -> None:
         elif k == BRACKET:
             out.append(t.text)
         elif k == CS:
-            _command(t.text, ts, out, in_math)
+            _command(t.text, ts, out, in_math, depth + 1)
 
 
-def _command(name: str, ts: TokenStream, out: list[str], in_math: bool) -> None:
+def _command(name: str, ts: TokenStream, out: list[str], in_math: bool, depth: int) -> None:
     if name in ACCENTS and not in_math:
         inner: list[str] = []
-        _walk(TokenStream(ts.read_arg()), inner, False)
+        _walk(TokenStream(ts.read_arg()), inner, False, depth)
         out.append(accent(name, "".join(inner)))
         return
     if in_math:
@@ -83,11 +88,11 @@ def _command(name: str, ts: TokenStream, out: list[str], in_math: bool) -> None:
         return
     if name in _KEEP_LAST:
         ts.read_arg()
-        _walk(TokenStream(ts.read_arg()), out, in_math)
+        _walk(TokenStream(ts.read_arg()), out, in_math, depth)
         return
     if name == "\\":
         out.append(" ")
         return
     nxt = ts.peek()
     if nxt is not None and nxt.kind == LB:
-        _walk(TokenStream(ts.read_arg()), out, in_math)
+        _walk(TokenStream(ts.read_arg()), out, in_math, depth)

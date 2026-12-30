@@ -226,6 +226,30 @@ Ubuntu: `sudo apt-get install texlive-pictures texlive-latex-extra poppler-utils
 * `thebibliography` environments work too (labels and `natbib`-style
   `Author(Year)` items included).
 
+### APA papers
+
+Manuscripts written with the `apa7` or `apa6` class become Word documents laid out the way
+the class prints them:
+
+* **Title page** with the author line and numbered affiliations (`\authorsnames`,
+  `\authorsaffiliations`, `\twoauthors`…), the author note, and course, professor and due
+  date in `stu` mode; then the abstract with keywords, the text, the references and each
+  appendix, every one on a new page in `man` and `stu` mode.
+* **Running head and page number** in the page header, double spacing, Times New Roman
+  12 pt (change it with `--font` and `--font-size`). `jou` mode gives two columns.
+* **The five APA heading levels**, unnumbered, with the lower ones starting the line of
+  their paragraph, as real Word headings.
+* **Table 1** / *Title* captions, figure and table notes, `Table A1` in appendices,
+  `seriate` lists, `\fitfigure`, and the `mask` option, which also keeps the authors out of
+  the file's properties.
+
+Citations follow the package you use: `biblatex-apa` (`\parencite`, `\textcite`,
+`\parencites`, `\nptextcite`…), `apacite` (`\cite<see>[p. 3]{key}`, `\citeA`, `\citeNP`…)
+or `natbib`. Manuscripts knitted from R Markdown with `papaja` convert as well: keep the
+`.tex` file (`keep_tex: true`). The reference list follows the seventh edition:
+sentence-case titles, *&*, issue numbers, DOIs as links. `csquotes` commands such as
+`\enquote` and `\textcquote` work in every document.
+
 ## Privacy and security
 
 loyaltex was designed for unpublished work:
@@ -333,6 +357,9 @@ converts in about 0.3 s. The weekly health check enforces a time budget so it st
   a generic format.
 * Word cannot natively number a single row inside an aligned equation group, so numbered
   `align` environments are laid out as an invisible table that keeps the `=` signs aligned.
+
+* Tables and figures of an APA manuscript stay where they are in the source, as with the
+  class option `floatsintext`; they are not moved to the end.
 
 Issues with a minimal LaTeX example are very welcome. Please don't attach unpublished
 manuscripts.
